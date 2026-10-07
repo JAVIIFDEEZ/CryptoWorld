@@ -332,10 +332,17 @@ def calculate_signals_dashboard(df: pd.DataFrame) -> dict:
         score += _SIGNAL_WEIGHTS.get(sig, 0)
 
     # ── ADX ─────────────────────────────────────────────────────────
-    adx_obj = ta_lib.trend.ADXIndicator(high, low, close, window=14)
-    adx_val = _safe(adx_obj.adx().iloc[-1])
-    plus_di = _safe(adx_obj.adx_pos().iloc[-1])
-    minus_di = _safe(adx_obj.adx_neg().iloc[-1])
+    # ADXIndicator necesita el doble de su ventana (28 velas) para
+    # inicializarse: por debajo de ese umbral lanza IndexError en lugar de
+    # devolver NaN, a diferencia del resto de indicadores. De ahi que la
+    # comprobacion de longitud deba hacerse aqui y no delegarse en _safe().
+    if len(close) >= 28:
+        adx_obj = ta_lib.trend.ADXIndicator(high, low, close, window=14)
+        adx_val = _safe(adx_obj.adx().iloc[-1])
+        plus_di = _safe(adx_obj.adx_pos().iloc[-1])
+        minus_di = _safe(adx_obj.adx_neg().iloc[-1])
+    else:
+        adx_val = plus_di = minus_di = None
     if adx_val is not None and plus_di is not None and minus_di is not None:
         if adx_val > 25:
             sig = SIGNAL_BUY if plus_di > minus_di else SIGNAL_SELL
@@ -409,7 +416,7 @@ def calculate_signals_dashboard(df: pd.DataFrame) -> dict:
 def detect_candle_patterns(df: pd.DataFrame) -> list[dict]:
     """
     Detecta patrones de velas japonesas en las últimas velas.
-    Implementación manual de los 12 patrones más comunes.
+    Implementación manual de los 10 patrones más comunes.
     """
     if len(df) < 5:
         return []
@@ -820,13 +827,13 @@ def run_backtest(df: pd.DataFrame, strategy: str, initial_capital: float = 10000
         elif signals[i] == -1 and in_trade:
             # Vender
             capital = position * close[i]
-            pnl_pct = ((close[i] - entry_price) / entry_price) * 100
+            pnl_pct = round(((close[i] - entry_price) / entry_price) * 100, 2)
             trades.append({
                 "entry_index": int(entry_idx),
                 "exit_index": int(i),
                 "entry_price": round(float(entry_price), 4),
                 "exit_price": round(float(close[i]), 4),
-                "pnl_pct": round(float(pnl_pct), 2),
+                "pnl_pct": pnl_pct,
                 "result": "WIN" if pnl_pct > 0 else "LOSS",
             })
             position = 0
@@ -835,13 +842,13 @@ def run_backtest(df: pd.DataFrame, strategy: str, initial_capital: float = 10000
     # Si aún tenemos posición abierta, cerrar al último precio
     if in_trade:
         capital = position * close[-1]
-        pnl_pct = ((close[-1] - entry_price) / entry_price) * 100
+        pnl_pct = round(((close[-1] - entry_price) / entry_price) * 100, 2)
         trades.append({
             "entry_index": int(entry_idx),
             "exit_index": int(n - 1),
             "entry_price": round(float(entry_price), 4),
             "exit_price": round(float(close[-1]), 4),
-            "pnl_pct": round(float(pnl_pct), 2),
+            "pnl_pct": pnl_pct,
             "result": "WIN" if pnl_pct > 0 else "LOSS",
         })
 
