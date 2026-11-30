@@ -706,13 +706,21 @@ function PredictTab({ data }: { data: PredictionResult | null }) {
               </div>
               {data.cv_accuracy !== undefined && (
                 <div>
-                  <p className="text-[10px] text-slate-500 uppercase">Precisión CV (5-fold)</p>
+                  <p className="text-[10px] text-slate-500 uppercase">
+                    {data.cv_method === 'temporal' ? 'Exactitud (validación temporal)' : 'Exactitud (validación cruzada)'}
+                  </p>
                   <p className="text-sm font-bold font-mono text-white">
                     {(data.cv_accuracy * 100).toFixed(1)}%
                     {data.cv_std !== undefined && (
                       <span className="text-slate-500 font-normal ml-1">± {(data.cv_std * 100).toFixed(1)}%</span>
                     )}
                   </p>
+                </div>
+              )}
+              {data.baseline_accuracy !== undefined && (
+                <div>
+                  <p className="text-[10px] text-slate-500 uppercase">Referencia (clase mayoritaria)</p>
+                  <p className="text-sm font-bold font-mono text-slate-300">{(data.baseline_accuracy * 100).toFixed(1)}%</p>
                 </div>
               )}
               {data.model && (
@@ -725,6 +733,15 @@ function PredictTab({ data }: { data: PredictionResult | null }) {
           </div>
         </div>
       </div>
+
+      {data.beats_baseline === false && (
+        <div role="alert" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+          <span className="font-semibold">Sin capacidad predictiva demostrada.</span>{' '}
+          En la validación temporal el modelo no supera de forma estadísticamente significativa
+          a la mejor predicción trivial (la tendencia más frecuente del periodo o el azar), así
+          que esta predicción no debe tomarse como indicio de la evolución del precio.
+        </div>
+      )}
 
       {/* ¿Cómo funciona? — colapsable */}
       <div className="border border-slate-700 rounded-lg overflow-hidden">
@@ -743,7 +760,7 @@ function PredictTab({ data }: { data: PredictionResult | null }) {
             <p><span className="text-slate-300 font-medium">Algoritmo:</span> Random Forest — ensemble de árboles de decisión. Combina múltiples modelos débiles para reducir overfitting y mejorar la generalización.</p>
             <p><span className="text-slate-300 font-medium">Features:</span> Indicadores técnicos calculados sobre las últimas N velas: RSI, MACD, Bollinger, ATR, ADX, EMA, volumen relativo y variaciones de precio.</p>
             <p><span className="text-slate-300 font-medium">Target:</span> Variable binaria — ¿sube o baja el precio en las próximas {data.horizon} velas?</p>
-            <p><span className="text-slate-300 font-medium">Validación CV:</span> Cross-validation de 5 folds sobre el histórico disponible. La precisión ± std es la métrica más fiable (evita data leakage). La confianza refleja el % de votos del ensemble en la predicción actual.</p>
+            <p><span className="text-slate-300 font-medium">Validación temporal:</span> el modelo se entrena siempre con el pasado y se evalúa con el tramo siguiente, dejando entre ambos un hueco igual al horizonte para que no se filtre información del futuro. La exactitud se compara con la mejor predicción trivial (la clase más frecuente o el azar, 50 %): solo si la supera de forma estadísticamente significativa el modelo aporta información. La confianza es la probabilidad media que los árboles asignan a la clase predicha, no una probabilidad de acierto.</p>
           </div>
         )}
       </div>
@@ -884,6 +901,17 @@ function BacktestTab({ data, strategies, selected }: { data: BacktestResult | nu
             <span className="text-[11px]">
               <span className="text-slate-500 uppercase text-[10px] mr-1">Intervalo:</span>
               <span className="text-slate-300">{data.interval}</span>
+            </span>
+          )}
+          {data.fee_pct !== undefined && (
+            <span className="text-[11px]">
+              <span className="text-slate-500 uppercase text-[10px] mr-1">Comisión:</span>
+              <span className="text-slate-300">{data.fee_pct.toLocaleString('es-ES')} % por operación</span>
+            </span>
+          )}
+          {data.execution === 'next_open' && (
+            <span className="text-[11px] text-slate-400">
+              Las órdenes se ejecutan a la apertura de la vela siguiente a la señal
             </span>
           )}
         </div>

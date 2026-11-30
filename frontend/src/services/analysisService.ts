@@ -84,6 +84,15 @@ export interface PredictionResult {
   model?: string
   cv_accuracy?: number
   cv_std?: number
+  /** Esquema de validación: 'temporal' (se entrena siempre con el pasado). */
+  cv_method?: string
+  cv_splits?: number
+  /** Exactitud de predecir siempre la clase mayoritaria (referencia). */
+  baseline_accuracy?: number
+  /** p-valor de la prueba binomial frente a la referencia. */
+  p_value?: number
+  /** true si la validación temporal supera a la referencia de forma significativa. */
+  beats_baseline?: boolean
   features_importance?: FeatureImportance[]
   disclaimer?: string
   asset_symbol?: string
@@ -137,6 +146,10 @@ export interface BacktestResult {
   avg_win_pct: number
   avg_loss_pct: number
   max_drawdown_pct: number
+  /** Comisión aplicada a cada compra y venta, en porcentaje. */
+  fee_pct?: number
+  /** Modelo de ejecución: 'next_open' = apertura de la vela siguiente a la señal. */
+  execution?: string
   trades: BacktestTrade[]
   error?: string
 }

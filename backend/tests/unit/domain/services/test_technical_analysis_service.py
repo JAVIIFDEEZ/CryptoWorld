@@ -512,8 +512,19 @@ class TestBacktestComportamiento:
         assert r["initial_capital"] == 5_000.0
 
     def test_comprar_y_mantener_se_calcula_sobre_los_extremos_de_la_serie(self):
+        """La referencia paga las mismas comisiones que las estrategias."""
         df = serie_oscilante()
         r = run_backtest(df, "rsi_reversal")
+        primero = float(df["close"].iloc[0])
+        ultimo = float(df["close"].iloc[-1])
+        f = r["fee_pct"] / 100
+        assert r["buy_hold_return_pct"] == pytest.approx(
+            ((ultimo / primero) * (1 - f) ** 2 - 1) * 100, abs=0.02
+        )
+
+    def test_sin_comision_comprar_y_mantener_es_la_variacion_del_precio(self):
+        df = serie_oscilante()
+        r = run_backtest(df, "rsi_reversal", fee_pct=0.0)
         primero = float(df["close"].iloc[0])
         ultimo = float(df["close"].iloc[-1])
         assert r["buy_hold_return_pct"] == pytest.approx(
@@ -543,3 +554,131 @@ class TestBacktestComportamiento:
         assert len(set(resultados.values())) > 1, (
             "Si todas las estrategias devuelven lo mismo, la logica de señales no discrimina"
         )
+
+# ══════════════════════════════════════════════════════════════════
+# 6. Ejecución sin sesgo de anticipación y comisiones (v1.140.0)
+# ══════════════════════════════════════════════════════════════════
+
+def serie_con_aperturas_distintas(n=300):
+    """Serie oscilante cuya apertura difiere del cierre anterior.
+
+    Así se distingue si una orden se ha ejecutado al cierre de la vela de la
+    señal (sesgo de anticipación) o a la apertura de la siguiente.
+    """
+    df = serie_oscilante(n=n)
+    df["open"] = df["close"].shift(1).fillna(df["close"].iloc[0]) + 0.37
+    df["high"] = df[["open", "close"]].max(axis=1) + 0.5
+    df["low"] = df[["open", "close"]].min(axis=1) - 0.5
+    return df
+
+
+@pytest.mark.parametrize("clave", list(STRATEGIES))
+class TestBacktestEjecucionSinAnticipacion:
+
+    def test_las_entradas_se_ejecutan_a_la_apertura_de_la_vela_siguiente(self, clave):
+        df = serie_con_aperturas_distintas()
+        r = run_backtest(df, clave)
+        for t in r["trades"]:
+            assert t["entry_index"] >= 1, "Ninguna orden puede ejecutarse en la primera vela"
+            assert t["entry_price"] == pytest.approx(float(df["open"].iloc[t["entry_index"]]), abs=1e-4)
+
+    def test_las_salidas_se_ejecutan_a_la_apertura_salvo_la_liquidacion_final(self, clave):
+        df = serie_con_aperturas_distintas()
+        r = run_backtest(df, clave)
+        ultima = len(df) - 1
+        for t in r["trades"]:
+            apertura = float(df["open"].iloc[t["exit_index"]])
+            if t["exit_index"] == ultima:
+                # En la última vela puede ser una venta ordenada en la vela
+                # anterior (a la apertura) o la liquidación final (al cierre).
+                cierre = float(df["close"].iloc[-1])
+                assert min(abs(t["exit_price"] - apertura), abs(t["exit_price"] - cierre)) < 1e-4
+            else:
+                assert t["exit_price"] == pytest.approx(apertura, abs=1e-4)
+
+    def test_informa_del_modelo_de_ejecucion_y_la_comision(self, clave):
+        r = run_backtest(serie_oscilante(), clave)
+        assert r["execution"] == "next_open"
+        assert r["fee_pct"] == pytest.approx(0.1)
+
+
+class TestBacktestComisiones:
+
+    def test_la_comision_reduce_el_resultado_cuando_hay_operaciones(self):
+        df = serie_oscilante()
+        sin = run_backtest(df, "macd_crossover", fee_pct=0.0)
+        con = run_backtest(df, "macd_crossover", fee_pct=0.5)
+        assert sin["total_trades"] > 0
+        assert con["final_capital"] < sin["final_capital"]
+
+    def test_la_comision_no_afecta_si_no_hay_operaciones(self):
+        df = serie_plana(n=120)
+        r = run_backtest(df, "rsi_reversal", fee_pct=1.0)
+        assert r["total_trades"] == 0
+        assert r["final_capital"] == pytest.approx(r["initial_capital"])
+
+    def test_el_resultado_de_cada_operacion_descuenta_las_dos_comisiones(self):
+        df = serie_con_aperturas_distintas()
+        r = run_backtest(df, "macd_crossover", fee_pct=0.2)
+        f = 0.002
+        for t in r["trades"]:
+            bruto = t["exit_price"] / t["entry_price"]
+            assert t["pnl_pct"] == pytest.approx((bruto * (1 - f) ** 2 - 1) * 100, abs=0.02)
+
+    def test_una_comision_negativa_se_trata_como_cero(self):
+        df = serie_oscilante()
+        assert run_backtest(df, "ema_trend", fee_pct=-1.0)["final_capital"] == pytest.approx(
+            run_backtest(df, "ema_trend", fee_pct=0.0)["final_capital"]
+        )
+
+
+# ══════════════════════════════════════════════════════════════════
+# 7. Validación temporal del modelo predictivo (v1.140.0)
+# ══════════════════════════════════════════════════════════════════
+
+def paseo_aleatorio(n=500, semilla=42):
+    """Paseo aleatorio multiplicativo: por construcción, impredecible."""
+    rng = np.random.default_rng(semilla)
+    precios = [100.0]
+    for _ in range(n - 1):
+        precios.append(precios[-1] * (1 + rng.normal(0, 0.02)))
+    return ohlcv(precios)
+
+
+class TestPrediccionValidacionTemporal:
+
+    def test_informa_del_esquema_de_validacion_y_de_la_referencia(self):
+        r = predict_price_direction(serie_aleatoria(n=250))
+        assert r["cv_method"] == "temporal"
+        assert 2 <= r["cv_splits"] <= 5
+        assert 0.0 <= r["baseline_accuracy"] <= 1.0
+        assert isinstance(r["beats_baseline"], bool)
+
+    def test_supera_la_referencia_solo_si_es_mayor_y_significativo(self):
+        r = predict_price_direction(paseo_aleatorio())
+        if r["beats_baseline"]:
+            assert r["cv_accuracy"] > max(r["baseline_accuracy"], 0.5)
+            assert r["p_value"] < 0.05
+
+    def test_en_un_paseo_aleatorio_no_se_declara_capacidad_predictiva(self):
+        r = predict_price_direction(paseo_aleatorio())
+        assert 0.0 <= r["p_value"] <= 1.0
+        assert r["beats_baseline"] is False
+
+    def test_en_una_serie_con_patron_repetitivo_si_se_declara(self):
+        """Una sinusoide perfecta es predecible: el modelo debe detectarlo."""
+        r = predict_price_direction(serie_oscilante(n=400))
+        assert r["beats_baseline"] is True
+        assert r["cv_accuracy"] > 0.8
+
+    def test_en_un_paseo_aleatorio_la_exactitud_no_se_infla(self):
+        """Con una validación que no filtra el futuro, una serie impredecible
+        no puede dar exactitudes altas. Con particiones aleatorias sí las daba
+        (fuga de información por el solapamiento de las etiquetas)."""
+        r = predict_price_direction(paseo_aleatorio())
+        assert r["cv_accuracy"] < 0.65
+
+    def test_con_pocas_muestras_usa_el_minimo_de_dos_particiones(self):
+        r = predict_price_direction(serie_aleatoria(n=150))
+        if r["prediction"] != "INSUFFICIENT_DATA":
+            assert r["cv_splits"] == 2

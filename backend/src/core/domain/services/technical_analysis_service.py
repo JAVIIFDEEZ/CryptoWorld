@@ -585,8 +585,10 @@ def predict_price_direction(df: pd.DataFrame, horizon: int = 5) -> dict:
     Returns:
         Dict con prediction, confidence, features_importance, etc.
     """
+    from scipy.stats import binomtest
+    from sklearn.base import clone
     from sklearn.ensemble import RandomForestClassifier
-    from sklearn.model_selection import cross_val_score
+    from sklearn.model_selection import TimeSeriesSplit
 
     if len(df) < 100:
         return {
@@ -675,10 +677,39 @@ def predict_price_direction(df: pd.DataFrame, horizon: int = 5) -> dict:
         random_state=42,
         n_jobs=-1,
     )
-    model.fit(X_train, y_train)
+    # ── Validación temporal ────────────────────────────────────────
+    # En una serie temporal no se puede validar con particiones aleatorias:
+    # las etiquetas de velas consecutivas comparten casi el mismo futuro y el
+    # modelo "vería" el periodo de prueba durante el entrenamiento. Por eso se
+    # entrena siempre con el pasado y se evalúa con el tramo siguiente
+    # (TimeSeriesSplit), dejando entre ambos un hueco de 'horizon' velas para
+    # que ninguna etiqueta de entrenamiento dependa de precios del tramo de
+    # prueba. En cada partición se mide también la referencia trivial de
+    # predecir siempre la clase mayoritaria del entrenamiento. El modelo solo
+    # aporta información si supera a la mejor predicción trivial (esa clase
+    # mayoritaria o el azar, 50 %) y la diferencia es estadísticamente
+    # significativa (prueba binomial unilateral, nivel 0,05).
+    n_splits = max(2, min(5, len(X_train) // 50))
+    splitter = TimeSeriesSplit(n_splits=n_splits, gap=horizon)
+    fold_scores = []
+    baseline_scores = []
+    hits = total = 0
+    for train_idx, test_idx in splitter.split(X_train):
+        y_fold_train, y_fold_test = y_train[train_idx], y_train[test_idx]
+        fold_model = clone(model).fit(X_train[train_idx], y_fold_train)
+        correct = fold_model.predict(X_train[test_idx]) == y_fold_test
+        fold_scores.append(float(np.mean(correct)))
+        hits += int(correct.sum())
+        total += len(test_idx)
+        majority = 1 if y_fold_train.mean() >= 0.5 else 0
+        baseline_scores.append(float(np.mean(y_fold_test == majority)))
+    cv_scores = np.array(fold_scores)
+    baseline_accuracy = float(np.mean(baseline_scores))
+    reference = max(baseline_accuracy, 0.5)
+    p_value = float(binomtest(hits, total, p=reference, alternative="greater").pvalue)
+    beats_baseline = bool(cv_scores.mean() > reference and p_value < 0.05)
 
-    # Cross-validation para evaluar fiabilidad
-    cv_scores = cross_val_score(model, X_train, y_train, cv=max(2, min(5, len(X_train) // 10)), scoring="accuracy")
+    model.fit(X_train, y_train)
 
     # Predicción
     proba = model.predict_proba(X_latest)[0]
@@ -702,6 +733,11 @@ def predict_price_direction(df: pd.DataFrame, horizon: int = 5) -> dict:
         "model": "RandomForest",
         "cv_accuracy": round(float(cv_scores.mean()), 4),
         "cv_std": round(float(cv_scores.std()), 4),
+        "cv_method": "temporal",
+        "cv_splits": n_splits,
+        "baseline_accuracy": round(baseline_accuracy, 4),
+        "p_value": round(p_value, 4),
+        "beats_baseline": beats_baseline,
         "features_importance": [
             {"feature": name, "importance": round(float(imp), 4)}
             for name, imp in top_features
@@ -713,6 +749,9 @@ def predict_price_direction(df: pd.DataFrame, horizon: int = 5) -> dict:
 # ═══════════════════════════════════════════════════════════════════
 # 5. BACKTESTING
 # ═══════════════════════════════════════════════════════════════════
+
+# Comisión por operación (porcentaje del importe), la estándar de Binance al contado
+DEFAULT_FEE_PCT = 0.1
 
 STRATEGIES = {
     "rsi_reversal": {
@@ -738,9 +777,20 @@ STRATEGIES = {
 }
 
 
-def run_backtest(df: pd.DataFrame, strategy: str, initial_capital: float = 10000.0) -> dict:
+def run_backtest(
+    df: pd.DataFrame,
+    strategy: str,
+    initial_capital: float = 10000.0,
+    fee_pct: float = DEFAULT_FEE_PCT,
+) -> dict:
     """
     Ejecuta un backtest de una estrategia predefinida sobre datos OHLCV.
+
+    Modelo de ejecución (sin sesgo de anticipación): la señal se calcula con
+    el cierre de la vela t, que solo se conoce cuando la vela termina, y la
+    orden se ejecuta al precio de apertura de la vela t+1. Una señal en la
+    última vela no se ejecuta. Cada compra y cada venta pagan una comisión
+    de 'fee_pct' por ciento sobre el importe operado.
 
     Returns:
         Dict con métricas de rendimiento y lista de trades.
@@ -752,7 +802,9 @@ def run_backtest(df: pd.DataFrame, strategy: str, initial_capital: float = 10000
         return {"error": "Se necesitan al menos 60 velas para backtesting."}
 
     close = df["close"].values
+    open_ = df["open"].values if "open" in df.columns else close
     n = len(close)
+    fee = max(0.0, float(fee_pct)) / 100.0
     signals = np.zeros(n)  # 1 = buy, -1 = sell, 0 = hold
 
     # ── Generar señales según estrategia ───────────────────────────
@@ -807,83 +859,74 @@ def run_backtest(df: pd.DataFrame, strategy: str, initial_capital: float = 10000
                 elif close[i] < ema_vals[i] and close[i - 1] >= ema_vals[i - 1]:
                     signals[i] = -1
 
-    # ── Simular trades ─────────────────────────────────────────────
+    # ── Simular operaciones ────────────────────────────────────────
     capital = initial_capital
-    position = 0.0  # cantidad de asset
+    position = 0.0  # cantidad de activo
     trades = []
     in_trade = False
     entry_price = 0.0
+    entry_cash = 0.0
     entry_idx = 0
+    pending = 0  # orden decidida al cierre anterior, pendiente de ejecutar
+    equity_curve = [initial_capital]
 
-    for i in range(n):
-        if signals[i] == 1 and not in_trade:
-            # Comprar
-            position = capital / close[i]
-            entry_price = close[i]
-            entry_idx = i
-            in_trade = True
-            capital = 0
-
-        elif signals[i] == -1 and in_trade:
-            # Vender
-            capital = position * close[i]
-            pnl_pct = round(((close[i] - entry_price) / entry_price) * 100, 2)
-            trades.append({
-                "entry_index": int(entry_idx),
-                "exit_index": int(i),
-                "entry_price": round(float(entry_price), 4),
-                "exit_price": round(float(close[i]), 4),
-                "pnl_pct": pnl_pct,
-                "result": "WIN" if pnl_pct > 0 else "LOSS",
-            })
-            position = 0
-            in_trade = False
-
-    # Si aún tenemos posición abierta, cerrar al último precio
-    if in_trade:
-        capital = position * close[-1]
-        pnl_pct = round(((close[-1] - entry_price) / entry_price) * 100, 2)
+    def _close_trade(exit_idx: int, exit_price: float) -> None:
+        nonlocal capital, position, in_trade
+        capital = position * exit_price * (1 - fee)
+        pnl_pct = round((capital / entry_cash - 1) * 100, 2)
         trades.append({
             "entry_index": int(entry_idx),
-            "exit_index": int(n - 1),
+            "exit_index": int(exit_idx),
             "entry_price": round(float(entry_price), 4),
-            "exit_price": round(float(close[-1]), 4),
+            "exit_price": round(float(exit_price), 4),
             "pnl_pct": pnl_pct,
             "result": "WIN" if pnl_pct > 0 else "LOSS",
         })
+        position = 0.0
+        in_trade = False
+
+    for i in range(n):
+        # 1) La orden decidida con el cierre de la vela anterior se ejecuta
+        #    a la apertura de esta.
+        if pending == 1 and not in_trade:
+            entry_cash = capital
+            entry_price = open_[i]
+            position = capital * (1 - fee) / entry_price
+            capital = 0.0
+            entry_idx = i
+            in_trade = True
+        elif pending == -1 and in_trade:
+            _close_trade(i, open_[i])
+        pending = 0
+
+        # 2) La señal de esta vela se conoce a su cierre y se ejecutará en
+        #    la siguiente (si la hay).
+        if i < n - 1 and signals[i] != 0:
+            pending = int(signals[i])
+
+        equity_curve.append(capital + (position * close[i] if in_trade else 0.0))
+
+    # Si queda una posición abierta, se liquida al último cierre
+    if in_trade:
+        _close_trade(n - 1, close[-1])
+        equity_curve[-1] = capital
 
     # ── Métricas ───────────────────────────────────────────────────
-    final_capital = capital or (position * close[-1])
+    final_capital = capital
     total_return = ((final_capital - initial_capital) / initial_capital) * 100
-    buy_hold_return = ((close[-1] - close[0]) / close[0]) * 100
+    # Referencia: comprar al inicio y vender al final, con las mismas comisiones
+    buy_hold_return = ((close[-1] / close[0]) * (1 - fee) ** 2 - 1) * 100
 
     wins = [t for t in trades if t["result"] == "WIN"]
     losses = [t for t in trades if t["result"] == "LOSS"]
     win_rate = (len(wins) / len(trades) * 100) if trades else 0
 
-    # Max drawdown
-    equity_curve = [initial_capital]
-    temp_capital = initial_capital
-    temp_position = 0.0
-    temp_in_trade = False
-    for i in range(n):
-        if signals[i] == 1 and not temp_in_trade:
-            temp_position = temp_capital / close[i]
-            temp_capital = 0
-            temp_in_trade = True
-        elif signals[i] == -1 and temp_in_trade:
-            temp_capital = temp_position * close[i]
-            temp_position = 0
-            temp_in_trade = False
-        current_equity = temp_capital + (temp_position * close[i] if temp_in_trade else 0)
-        equity_curve.append(current_equity)
-
     peak = equity_curve[0]
-    max_dd = 0
+    max_dd = 0.0
     for eq in equity_curve:
         if eq > peak:
             peak = eq
-        dd = (peak - eq) / peak * 100
+        dd = (peak - eq) / peak * 100 if peak > 0 else 0.0
         if dd > max_dd:
             max_dd = dd
 
@@ -923,5 +966,7 @@ def run_backtest(df: pd.DataFrame, strategy: str, initial_capital: float = 10000
         "avg_win_pct": round(float(avg_win), 2),
         "avg_loss_pct": round(float(avg_loss), 2),
         "max_drawdown_pct": round(float(max_dd), 2),
+        "fee_pct": float(fee_pct),
+        "execution": "next_open",
         "trades": trades[-20:],  # Últimas 20 operaciones
     }
