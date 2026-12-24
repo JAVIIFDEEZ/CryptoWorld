@@ -58,6 +58,7 @@ django-anymail[sendgrid]==10.3  # Integración API nativa SendGrid (mejor que SM
 
 # ── Celery — Worker asíncrono para alertas y tareas periódicas ─────
 celery==5.4.0
+kombu==5.4.2                    # Fijado: kombu 5.5+ exige redis-py 6, incompatible con redis==5.0.8
 redis==5.0.8                    # Cliente Redis para Python (broker/backend)
 django-celery-beat==2.6.0       # Scheduler persistente en BD para celery beat
 
