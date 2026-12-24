@@ -1883,3 +1883,213 @@ pytest tests/unit/domain/test_incubation_statistical.py   # 19 tests · el contr
 pytest tests/integration/test_incubation.py              # 11 tests · la puerta real
 npx vitest run src/components/generator/PaperTradingPanel # 12 tests · el «no» legible
 ```
+
+---
+
+## 1.348.0 · El techo de capacidad: dónde la ventaja se come a sí misma
+
+### La pregunta que ninguna de las dos mitades respondía
+
+Este motor sabía medir dos cosas por separado y no las había juntado nunca:
+
+- `crypto_factors.factor_alpha` dice si una estrategia tiene **alfa** frente a los
+  tres factores de cripto, con errores estándar de Newey-West y el doble criterio
+  de significancia estadística y relevancia económica.
+- `market_impact` dice lo que **cuesta ejecutar** a cada tamaño, con el modelo de
+  raíz cuadrada calibrado sobre volumen y volatilidad.
+
+Ninguno de los dos mencionaba al otro. Y la pregunta que de verdad decide si una
+ventaja es un negocio no la responde ninguno por separado: **¿a partir de qué
+nocional el coste se come el alfa?**
+
+Es la tesis del capital pequeño convertida en número. Una ventaja que existe
+*porque* el activo es demasiado estrecho para un fondo es, por construcción, una
+ventaja con techo. Saber dónde está ese techo es la diferencia entre explotarla y
+destruirla al crecer.
+
+### La decisión que hace que el número signifique algo
+
+El coste se calcula **por pata y con su propio volumen**, no con un promedio del
+universo. Una cartera larga-corta por quintiles tiene su alfa concentrada en la
+pata de los activos pequeños — es lo que mide `CSMB` — pero **el peaje se
+concentra en esa misma pata**, porque son los activos con menos volumen.
+
+Medido sobre dos patas con 300 k y 50 M de volumen medio diario, mismo peso y
+misma rotación:
+
+| | volumen medio diario | cuota del coste |
+|---|---|---|
+| pata ilíquida | 300.000 USD | **96,3 %** |
+| pata líquida | 50.000.000 USD | 3,7 % |
+
+Usar un volumen agregado del universo **subestima el coste a la mitad o menos**,
+porque el modelo es cóncavo y el dinero se pierde en la cola, no en el centro de
+la distribución. Hay un test que fija justo eso.
+
+Y dentro de cada pata el impacto se evalúa sobre el nocional **por activo**:
+repartir un millón entre veinte monedas son veinte órdenes de cincuenta mil, no
+una de un millón.
+
+### La rotación, que antes había que suponer
+
+Lo que más mueve el resultado no es `gamma`: es cuántas veces al año se paga el
+peaje. Ahora se **mide** sobre la pertenencia real a los quintiles, periodo a
+periodo, en vez de suponerla. Sobre un panel de 30 activos y 60 semanas:
+
+| ordenación | rotación medida | techo con alfa del 30 % |
+|---|---|---|
+| por tamaño | 5–20 % | 1.065.866 USD |
+| por momento | 79–81 % | 196.954 USD |
+
+Una moneda pequeña sigue siendo pequeña, así que la pertenencia por tamaño apenas
+se mueve; el momento renueva la pata casi entera cada semana. **Suponer una sola
+rotación para las dos habría errado el techo por un factor de cinco.**
+
+### Los dos techos, y por qué los dos
+
+- **Techo de ejecutabilidad**: hasta dónde se llena la orden en un día sin mover
+  el mercado. Es una restricción de *fontanería*.
+- **Techo de rentabilidad**: hasta dónde la ventaja sigue siendo positiva después
+  de pagar por tomarla. Es una restricción *económica*.
+
+No son el mismo número y cualquiera puede ser el que ata. Con las patas del
+ejemplo, el cruce está hacia un alfa del 60 %:
+
+| alfa bruta anual | techo rentable | techo ejecutable | ata |
+|---|---|---|---|
+| 5 % | 11.096 | 480.000 | rentabilidad |
+| 15 % | 99.868 | 480.000 | rentabilidad |
+| 30 % | 399.472 | 480.000 | rentabilidad |
+| 60 % | 1.597.888 | 480.000 | **ejecutabilidad** |
+
+Confundirlos lleva a operar un tamaño que se puede llenar y ya no gana dinero.
+
+### Tres cosas que fallaron y se corrigieron midiendo
+
+**1. El techo absurdo.** Sobre el panel real salió un techo de rentabilidad de
+**3.011.730.849 USD** con el de ejecutabilidad en 32.132. La aritmética era
+correcta: el alfa supuesta era grande frente a un coste modelado pequeño. Pero es
+el mismo error que el «te faltan 12.643 días» de la puerta de incubación — una
+cifra absurda hace que se deje de creer también las que no lo son. Ahora el techo
+de rentabilidad se marca `profitability_ceiling_informative: false` cuando queda
+más de diez veces por encima del ejecutable, y la nota dice explícitamente que esa
+cifra **no describe una frontera alcanzable**.
+
+**2. La rotación de cero.** La pata ilíquida midió 0 % de rotación, así que no
+aportaba coste, todo el peaje lo ponía la líquida y el techo se disparaba. Una
+rotación nula **no significa que operar sea gratis**: significa que la medición,
+basada en cambios de pertenencia al quintil, no capta el coste de establecer la
+posición ni el de devolver los pesos a su objetivo. Ahora se avisa de que el techo
+está **SOBREESTIMADO** y se nombra la pata.
+
+**3. Una nota que afirmaba algo falso.** Decía que la pata que más cuesta «es
+donde está el alfa y también donde está el peaje». En una ordenación por tamaño el
+alfa vive en la pata pequeña y el coste puede concentrarse en la grande si la
+pequeña apenas rota. Eran dos cosas distintas presentadas como una. La nota ahora
+nombra la pata dominante en coste **sin afirmar que ahí esté el alfa**.
+
+### Falla cerrado sobre el veredicto de alfa
+
+Si `factor_alpha` devolvió `SIN_ALFA`, **no se devuelve techo**. Un techo
+calculado sobre un alfa que no ha pasado su propio contraste es un número con tres
+decimales sobre nada, y es justo la clase de cifra que convence: «esta estrategia
+aguanta hasta 240.000 USD» se lee como una propiedad medida aunque el alfa de
+partida fuera ruido. El orden correcto es primero demostrar el alfa y después
+preguntarse hasta dónde escala.
+
+### Lo que este techo NO es
+
+- Sale de un **modelo** de impacto, no de haber mirado la profundidad del libro.
+  `gamma` es un parámetro libre, sin calibrar contra ejecuciones propias.
+- Supone que el volumen de cada pata **no cae** cuando uno empieza a operar en
+  ella. En un activo estrecho, el propio flujo mueve el volumen: el supuesto falla
+  justo cuando importa.
+- El alfa de partida es una estimación con su error, y el techo hereda esa
+  incertidumbre **al cuadrado**, porque `Q* = (alfa/K)²`. Duplicar el alfa
+  estimada cuadruplica el techo. Un alfa con un t de 2,0 arrastra un intervalo que
+  al cuadrado abarca casi un orden de magnitud, así que **la cifra se lee como un
+  orden de magnitud, no como una frontera**.
+
+### Cómo se ejecuta
+
+```bash
+python manage.py alpha_capacity --sort size            # patas medidas, sin techo
+python manage.py alpha_capacity --sort mom --alpha 30  # «si tuviera un 30 %...»
+python manage.py alpha_capacity --alpha 30 --json      # el informe completo
+```
+
+Sin `--alpha` enseña las patas medidas pero **no** calcula techo, porque no hay
+ventaja que dimensionar. Con `--alpha` responde la pregunta inversa, que es la
+útil al explorar, y la salida va marcada como **hipotética**.
+
+```bash
+pytest tests/unit/domain/test_alpha_capacity.py          # 38 tests · el modelo
+pytest tests/integration/test_alpha_capacity_command.py  # 10 tests · contra el almacén
+```
+
+---
+
+## 1.348.0 · El broker estaba muerto y 2.298 tests decían que todo iba bien
+
+Al correr la suite completa cayó un test que no tenía nada que ver con el trabajo
+del día: `test_health_returns_200` devolvía `degraded`. No era un fallo del cambio.
+
+### Qué pasaba
+
+`requirements.txt` fija `celery==5.4.0` y `redis==5.0.8`, pero **no fijaba
+`kombu`**. Celery 5.4.0 admite `kombu >=5.3.4,<6.0`, así que una instalación
+limpia de hoy resuelve **kombu 5.7.0**, cuyo transporte de Redis exige
+`redis-py >= 6.1.0`. Resultado:
+
+```
+VersionMismatch: Redis transport requires redis-py versions 6.1.0 or later.
+You have 5.0.8
+```
+
+`pip` no se quejó. La incompatibilidad solo aparece **al conectar**, no al
+instalar, que es la peor forma de romperse. Y el efecto era total: el broker no
+conectaba, **las 16 tareas periódicas no arrancaban** y `/api/health/` quedaba en
+`degraded`. No hay fichero de bloqueo y CI hace `pip install -r requirements.txt`
+en limpio, así que **CI estaba roto por lo mismo**, y un despliegue también lo
+habría estado.
+
+Arreglo: `kombu==5.3.7`, contemporánea de celery 5.4.0 y compatible con el
+`redis-py` fijado.
+
+### Por qué 2.298 tests no lo vieron
+
+Porque **ninguno abría una conexión real al broker**. El resto de la suite usa
+`CELERY_TASK_ALWAYS_EAGER` o parchea las tareas, así que el broker podía estar
+muerto sin que se notara en ningún sitio salvo en el endpoint de salud — que lo
+detectó por casualidad, al comprobar sus componentes.
+
+### Dos tests de regresión que NO servían
+
+Escribí primero dos comprobaciones que parecían buenas y no valían nada. Lo supe
+porque **reinstalé la versión rota para verlas fallar**, en vez de suponer que lo
+harían:
+
+| test | con kombu 5.7.0 (rota) | por qué no servía |
+|---|---|---|
+| leer el mínimo de redis-py que declara kombu | **se saltaba** | ninguna de las dos versiones lo expone con ese nombre |
+| resolver el transporte (`Connection.transport`) | **pasaba** | `VersionMismatch` no salta al construir el transporte, sino al conectar |
+
+Un test de regresión que no atrapa la regresión es **peor que ninguno**, porque da
+por cubierto un hueco que sigue abierto.
+
+### El que sí sirve
+
+Intentar la conexión de verdad y **separar los dos motivos de fallo**: que Redis
+no esté levantado es un problema del entorno y se salta; que kombu rechace la
+versión de `redis-py` es un fallo de dependencias que viaja al despliegue, y ese
+se declara siempre.
+
+Verificado en los dos sentidos: **2 fallos con kombu 5.7.0, 4 pases con 5.3.7**.
+
+```bash
+pytest tests/unit/test_broker_connectivity.py   # 4 tests · el broker conecta
+```
+
+La lección general, que vale más que el arreglo: **sin fichero de bloqueo, un pin
+suelto en una dependencia transitiva es una bomba con fecha de activación**, y la
+fecha la pone el día en que alguien instale en limpio.
