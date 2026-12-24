@@ -58,14 +58,15 @@ django-anymail[sendgrid]==10.3  # Integración API nativa SendGrid (mejor que SM
 
 # ── Celery — Worker asíncrono para alertas y tareas periódicas ─────
 celery==5.4.0
-# kombu FIJADO a propósito. celery 5.4.0 admite kombu >=5.3.4,<6.0, y una
-# instalación limpia de hoy resuelve kombu 5.7.0, cuyo transporte de Redis exige
-# redis-py >= 6.1.0 frente al redis==5.0.8 de abajo. El resultado es que el broker
-# no conecta en absoluto: las 16 tareas de beat no arrancan y /api/health/ queda
-# en «degraded». No daba error de instalación, solo fallaba en ejecución, que es
-# la peor forma de romperse. Sin fichero de bloqueo, un pin suelto en una
-# dependencia transitiva es una bomba de relojería con fecha de activación.
-kombu==5.3.7
+# kombu FIJADO a propósito, y la versión es la que main ya traía (1.140.1). Sin
+# el pin, celery 5.4.0 admite kombu >=5.3.4,<6.0 y una instalación limpia resuelve
+# kombu 5.7.0, cuyo transporte de Redis exige redis-py >= 6.1.0 frente al
+# redis==5.0.8 de abajo. El broker entonces no conecta en absoluto: las 16 tareas
+# de beat no arrancan y /api/health/ queda en «degraded». No da error de
+# instalación, solo falla en ejecución, que es la peor forma de romperse. Sin
+# fichero de bloqueo, un pin suelto en una dependencia transitiva es una bomba de
+# relojería con fecha de activación, y la fecha ya llegó una vez.
+kombu==5.4.2
 redis==5.0.8                    # Cliente Redis para Python (broker/backend)
 django-celery-beat==2.6.0       # Scheduler persistente en BD para celery beat
 

@@ -15,6 +15,7 @@ from rest_framework_simplejwt.views import TokenRefreshView
 
 from core.interfaces.api import views
 from core.interfaces.api import admin_views
+from core.interfaces.api import capacity_views
 
 urlpatterns = [
     # ── Health ─────────────────────────────────────────────────────
@@ -171,6 +172,11 @@ urlpatterns = [
         "strategies/<int:strategy_id>/dossier/",
         views.StrategyDossierView.as_view(),
         name="strategies-dossier",
+    ),
+    path(
+        "strategies/<int:strategy_id>/capacity-alpha/",
+        capacity_views.StrategyCapacityAlphaView.as_view(),
+        name="strategies-capacity-alpha",
     ),
     path(
         "strategies/<int:strategy_id>/monitor/",

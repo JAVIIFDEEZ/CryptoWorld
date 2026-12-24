@@ -139,25 +139,49 @@ def estimate_capacity(bar_returns, trades: list, adv_usd: float,
     }
 
 
-def average_daily_volume_usd(df, window: int = 30) -> float:
-    """Volumen medio diario en USD de las últimas `window` velas."""
+def average_daily_volume_usd(df, window: int = 30, bars_per_day: float = 1.0) -> float:
+    """
+    Volumen medio DIARIO en USD de los últimos `window` días.
+
+    `bars_per_day` dice cuántas velas de `df` caben en un día (24 para 1h, 6 para
+    4h, 1 para 1d). Hace falta porque el volumen de una vela de una hora no es un
+    volumen diario: tomarlo como tal divide el ADV entre 24 y hace que una orden
+    parezca 24 veces más grande frente al mercado de lo que es, con lo que la
+    capacidad de una estrategia intradía sale 24 veces menor. La ventana se mide
+    en días, así que se toman `window · bars_per_day` velas.
+    """
     if "volume" not in df or "close" not in df or len(df) == 0:
         return 0.0
-    volume = df["volume"].to_numpy(dtype=float)[-window:]
-    close = df["close"].to_numpy(dtype=float)[-window:]
+    bpd = float(bars_per_day) if bars_per_day and bars_per_day > 0 else 1.0
+    n = max(1, int(round(window * bpd)))
+    volume = df["volume"].to_numpy(dtype=float)[-n:]
+    close = df["close"].to_numpy(dtype=float)[-n:]
     if volume.size == 0 or float(volume.sum()) <= 0:
         return 0.0
-    return float(np.mean(volume * close))
+    return float(np.mean(volume * close) * bpd)
 
 
-def daily_volatility_of(df, window: int = 30) -> float:
-    """Volatilidad diaria de los retornos de cierre en la ventana indicada."""
+def daily_volatility_of(df, window: int = 30, bars_per_day: float = 1.0) -> float:
+    """
+    Volatilidad DIARIA de los retornos de cierre en los últimos `window` días.
+
+    Con velas intradía se escala por √`bars_per_day` (supuesto de retornos sin
+    autocorrelación, el mismo que usa la anualización de todo el motor). En el
+    modelo de raíz cuadrada este error y el del ADV se compensan —σ/√k · √(k·Q/ADV)
+    da lo mismo—, pero el límite de participación no se compensa con nada, y la
+    escalera de coste necesita las dos cifras en unidades diarias para que se
+    puedan leer.
+    """
     if "close" not in df or len(df) < 3:
         return 0.0
+    bpd = float(bars_per_day) if bars_per_day and bars_per_day > 0 else 1.0
+    n = max(2, int(round(window * bpd)))
     close = df["close"].to_numpy(dtype=float)
     returns = np.diff(close) / np.where(close[:-1] != 0, close[:-1], 1.0)
-    sample = returns[-window:]
-    return float(np.std(sample, ddof=1)) if sample.size >= 2 else 0.0
+    sample = returns[-n:]
+    if sample.size < 2:
+        return 0.0
+    return float(np.std(sample, ddof=1) * np.sqrt(bpd))
 
 
 # Tamaños de la escalera de coste, en USD. Cubren desde la orden de un usuario

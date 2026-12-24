@@ -1232,6 +1232,70 @@ export interface StrategyPortfolio {
 
 // ── Servicio ───────────────────────────────────────────────────────
 
+// ── Alfa ajustada por capacidad (1.348) ────────────────────────────
+
+/** Un punto de la curva: alfa neta del impacto a un patrimonio dado. */
+export interface CapacityAlphaPoint {
+  aum_usd: number
+  order_notional_usd: number
+  participation_pct: number
+  impact_bps_per_order: number
+  annual_cost_pct: number
+  net_alpha_pct: number
+  net_alpha_low_pct: number | null
+  feasible: boolean
+}
+
+export interface CapacityAlphaCurve {
+  available: boolean
+  alpha_verdict?: 'ALFA' | 'SIN_ALFA'
+  gross_alpha_pct?: number
+  gross_alpha_low_pct?: number | null
+  alpha_standard_error_pct?: number | null
+  turnover_per_year?: number
+  mean_order_fraction?: number
+  adv_usd?: number
+  daily_volatility?: number
+  gamma?: number
+  max_participation_pct?: number
+  curve?: CapacityAlphaPoint[]
+  ceiling_usd?: number | null
+  ceiling_binding?: 'ALPHA' | 'EXECUTION' | null
+  prudent_ceiling_usd?: number | null
+  prudent_ceiling_binding?: 'ALPHA' | 'EXECUTION' | null
+  execution_ceiling_usd?: number
+  note?: string
+}
+
+export interface CapacityAlphaReport {
+  strategy_id?: number
+  symbol?: string | null
+  interval?: string
+  available: boolean
+  /** Etapa en la que se detuvo cuando no pudo medir: re-ejecución, muestra o factores. */
+  stage?: 'rerun' | 'sample' | 'factors'
+  weeks?: number
+  rerun?: {
+    candles?: number
+    span_days?: number
+    n_trades?: number
+    turnover_per_year?: number | null
+    funding_included?: boolean
+  }
+  alpha?: {
+    available?: boolean
+    verdict?: 'ALFA' | 'SIN_ALFA'
+    alpha_annualized_pct?: number
+    alpha_t?: number
+    r_squared?: number | null
+    n_periods?: number
+    aligned_by?: 'period' | 'position'
+  }
+  capacity?: CapacityAlphaCurve
+  survivorship_warning?: string
+  note?: string
+}
+
 export const strategyGeneratorService = {
   /** Lanza el generador para un activo y devuelve el job_id (no bloquea). */
   async launch(payload: GenerateRequest): Promise<LaunchResponse> {
@@ -1254,6 +1318,17 @@ export const strategyGeneratorService = {
   /** Dossier de auditoría de una estrategia guardada (documento imprimible). */
   async getDossier(strategyId: number): Promise<StrategyDossier> {
     const { data } = await apiClient.get<StrategyDossier>(`/strategies/${strategyId}/dossier/`)
+    return data
+  },
+
+  /**
+   * Alfa contra los factores de cripto, neta del impacto a cada patrimonio, y
+   * el techo donde desaparece. Re-ejecuta la estrategia: tarda unos segundos.
+   */
+  async getCapacityAlpha(strategyId: number): Promise<CapacityAlphaReport> {
+    const { data } = await apiClient.get<CapacityAlphaReport>(
+      `/strategies/${strategyId}/capacity-alpha/`,
+    )
     return data
   },
 

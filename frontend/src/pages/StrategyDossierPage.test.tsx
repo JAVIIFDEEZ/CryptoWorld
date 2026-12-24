@@ -87,4 +87,15 @@ describe('DossierDocument', () => {
     render(<DossierDocument d={sinFresh} />)
     expect(screen.getByText('Sin datos de BTC.')).toBeInTheDocument()
   })
+
+  it('sin estado de capacidad no pinta la sección (el documento no espera por ella)', () => {
+    render(<DossierDocument d={DOSSIER} />)
+    expect(screen.queryByText(/Alfa ajustada por capacidad/)).not.toBeInTheDocument()
+  })
+
+  it('pinta la sección de capacidad mientras se calcula', () => {
+    render(<DossierDocument d={DOSSIER} capacity={{ report: null, loading: true }} />)
+    expect(screen.getByText(/Alfa ajustada por capacidad/)).toBeInTheDocument()
+    expect(screen.getByText(/Re-ejecutando la estrategia/)).toBeInTheDocument()
+  })
 })
