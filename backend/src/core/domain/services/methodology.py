@@ -34,7 +34,7 @@ from __future__ import annotations
 # Versión de la nota. Cambia cuando cambia una definición, no cuando se corrige
 # una errata: quien citó una cifra tiene que poder saber contra qué definición
 # la citó.
-METHODOLOGY_VERSION = "2026.09"
+METHODOLOGY_VERSION = "2026.12"
 
 NOTES: tuple[dict, ...] = (
     {
@@ -476,6 +476,37 @@ NOTES: tuple[dict, ...] = (
             "coste es de un modelo calibrado con volumen y volatilidad, no una "
             "lectura del libro: en el momento de un evento el libro real es peor que "
             "el que el modelo supone."),
+    },
+    {
+        "key": "capacity_alpha",
+        "title": "Alfa ajustada por capacidad y techo de patrimonio",
+        "what": (
+            "El alfa de la estrategia frente a los tres factores de cripto, menos "
+            "el impacto de ejecución que pagaría a cada patrimonio según el modelo "
+            "de raíz cuadrada: alfa − rotación anual × γ·σ·√(f·A/ADV). El TECHO es "
+            "el patrimonio en el que esa resta llega a cero, o aquel en el que cada "
+            "orden pasaría del límite de participación sobre el volumen diario, el "
+            "que llegue antes. El techo PRUDENTE repite el cálculo con el extremo "
+            "inferior del intervalo al 95 % del alfa."),
+        "assumptions": (
+            "Que la estrategia re-ejecutada sobre el almacén se comporta como la "
+            "que se aprobó (mismo motor, mismos costes, el funding si el almacén lo "
+            "tiene); que el volumen medio y la volatilidad de los últimos 30 días "
+            "describen la liquidez en la que se va a operar; y que cada semana de la "
+            "estrategia se empareja con la semana del factor por su etiqueta, no "
+            "por su posición."),
+        "limits": (
+            "Hereda todos los límites del alfa frente a factores: universo de "
+            "supervivientes, tamaño aproximado con volumen y un mínimo económico "
+            "del 1 % anual. Si el alfa no supera ese contraste NO se publica ningún "
+            "techo, porque el techo de un alfa indistinguible de cero es un número "
+            "sin significado. El techo depende del CUADRADO del alfa, así que hereda "
+            "su incertidumbre amplificada: un alfa con t = 2 puede tener un techo "
+            "prudente cuatro veces menor que el central. El coste es un modelo, no "
+            "una lectura del libro, y la liquidez de un activo pequeño cambia más "
+            "deprisa que la ventana de 30 días. Una estrategia intradía rara vez "
+            "tiene 20 semanas de historia en el almacén, y entonces el estudio se "
+            "niega en vez de regresar unas pocas semanas."),
     },
 )
 

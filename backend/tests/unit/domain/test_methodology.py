@@ -57,6 +57,7 @@ class TestCubreLoQueLaPlataformaEnsena:
         "fitness", "deflated_sharpe", "pbo", "purged_cv", "edge_ml",
         "feature_importance", "execution_cost", "edge_test", "incubation",
         "risk_gate", "factor_alpha", "conformal", "option_moments",
+        "capacity_alpha",
     ])
     def test_la_metrica_tiene_nota(self, clave):
         assert note_for(clave) is not None

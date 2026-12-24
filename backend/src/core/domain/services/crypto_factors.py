@@ -271,12 +271,27 @@ def factor_alpha(strategy_returns, factors: pd.DataFrame,
       3. **r_squared** — cuánto de su variación es factores. Alto con alfa cero es
          el caso más común y el más caro de confundir con un descubrimiento.
     """
-    y = np.asarray(list(strategy_returns), dtype=float)
-    F = factors[list(FACTOR_NAMES)].to_numpy(dtype=float)
+    # Alineación POR ETIQUETA cuando la serie la trae. Alinear por posición —«las
+    # últimas n de cada lado»— solo es correcto si las dos series cubren
+    # exactamente los mismos periodos; basta con que a una le falte una semana
+    # para que cada retorno se regrese contra el factor de la semana de al lado,
+    # y el alfa resultante no mide nada. Una serie con índice de periodos que
+    # coincide con el de los factores se empareja semana a semana.
+    alineada_por = "position"
+    if (isinstance(strategy_returns, pd.Series)
+            and factors.index.isin(strategy_returns.index).any()):
+        comunes = factors.index[factors.index.isin(strategy_returns.index)]
+        y = strategy_returns.loc[comunes].to_numpy(dtype=float)
+        F = factors.loc[comunes, list(FACTOR_NAMES)].to_numpy(dtype=float)
+        alineada_por = "period"
+    else:
+        y = np.asarray(list(strategy_returns), dtype=float)
+        F = factors[list(FACTOR_NAMES)].to_numpy(dtype=float)
 
     n = min(len(y), len(F))
     if n < 20:
         return {"available": False,
+                "aligned_by": alineada_por,
                 "note": (f"Hacen falta al menos 20 periodos alineados y hay {n}: "
                          "con menos, el alfa no se distingue de nada.")}
     y, F = y[-n:], F[-n:]
@@ -318,6 +333,7 @@ def factor_alpha(strategy_returns, factors: pd.DataFrame,
     return {
         "available": True,
         "n_periods": int(y.size),
+        "aligned_by": alineada_por,
         "alpha": round(float(beta[0]), 6),
         "alpha_annualized_pct": round(alfa_anual * 100, 3),
         "alpha_t": round(float(t[0]), 3),

@@ -160,6 +160,15 @@ precisamente porque soy pequeño, y a partir de qué tamaño la pierdo.*
 La salida que hace falta es una sola curva: alfa neta en función del nocional, con
 el punto donde cruza cero.
 
+> **Hecho en la 1.348.** `domain/services/capacity_alpha.py` (forma cerrada del
+> techo: `A* = (ADV/f)·(α/(T·γ·σ))²`), caso de uso `capacity_alpha`, endpoint
+> `GET /api/strategies/<id>/capacity-alpha/`, comando `manage.py capacity_alpha` y
+> sección en el dossier. Al unir las dos mitades salieron dos defectos que las
+> tenían separadas sin que se notara: `factor_study --strategy` nunca llegaba a
+> medir (buscaba una serie que el gating no guarda) y `factor_alpha` emparejaba
+> por posición; y la capacidad de las estrategias intradía se calculaba con el
+> volumen de UNA vela como si fuera el diario.
+
 ### 2ª · Fin de semana retail / entre semana institucional
 
 La rejilla 7×24 de `seasonality.py` ya separa día de la semana y hora, con

@@ -1004,8 +1004,11 @@ def side_performance(df, spec: dict, full_trades: list, ppy: float = 365.0,
         return {}
 
     out: dict = {}
-    adv = impact.average_daily_volume_usd(df)
-    daily_vol = impact.daily_volatility_of(df)
+    # El ADV y la volatilidad tienen que ser DIARIOS aunque las velas no lo sean:
+    # con velas de 1h, el volumen de una vela es 1/24 del diario y la
+    # participación de cada orden saldría 24 veces mayor de lo que es.
+    adv = impact.average_daily_volume_usd(df, bars_per_day=ppy / 365.0)
+    daily_vol = impact.daily_volatility_of(df, bars_per_day=ppy / 365.0)
     for side in ("long", "short"):
         trades = [t for t in full_trades if t.get("side") == side]
         pnls = [float(t["pnl_pct"]) for t in trades]
@@ -1245,8 +1248,8 @@ def gate_spec(
     # Sharpe, y la que ningún backtest retail reporta.
     capacity = impact.estimate_capacity(
         full["bar_returns"], full["trades"],
-        adv_usd=impact.average_daily_volume_usd(df),
-        daily_volatility=impact.daily_volatility_of(df),
+        adv_usd=impact.average_daily_volume_usd(df, bars_per_day=ppy / 365.0),
+        daily_volatility=impact.daily_volatility_of(df, bars_per_day=ppy / 365.0),
     )
 
     # Separación dirección/tamaño: el spec dice DÓNDE entrar, el meta-modelo

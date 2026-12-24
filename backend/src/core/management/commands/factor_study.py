@@ -51,8 +51,9 @@ class Command(BaseCommand):
             returns = self._strategy_returns(options["strategy"])
             if returns is None:
                 raise CommandError(
-                    f"La estrategia {options['strategy']} no tiene serie de "
-                    "retornos guardada en sus métricas de robustez.")
+                    f"La estrategia {options['strategy']} no se pudo re-ejecutar "
+                    "con al menos 20 semanas completas de retornos: sin esa serie "
+                    "no hay alfa que medir.")
 
         report = FactorStudyUseCase().execute(
             strategy_returns=returns, days=options["days"],
@@ -68,17 +69,29 @@ class Command(BaseCommand):
 
     @staticmethod
     def _strategy_returns(strategy_id: int):
+        """
+        Retornos SEMANALES de la estrategia, con la etiqueta de los factores.
+
+        Antes se buscaba una serie en las métricas guardadas y se pasaba tal cual.
+        Fallaba por dos lados: el gating no guarda ninguna serie (así que el
+        comando nunca llegaba a medir nada), y aunque la hubiera sido por vela y
+        sin fechas, y `factor_alpha` la habría emparejado POR POSICIÓN con
+        factores semanales — una vela de una hora contra una semana. Ahora se
+        re-ejecuta la estrategia y su serie se pasa a semanas etiquetadas.
+        """
+        from core.application.use_cases.capacity_alpha import rerun_strategy
+        from core.domain.services.capacity_alpha import MIN_WEEKS, weekly_returns
         from core.infrastructure.persistence.models import StrategyDefinition
 
-        definicion = StrategyDefinition.objects.filter(id=strategy_id).first()
+        definicion = (StrategyDefinition.objects.select_related("asset")
+                      .filter(id=strategy_id).first())
         if definicion is None:
             return None
-        metricas = definicion.robustness_metrics or {}
-        for clave in ("bar_returns", "returns", "oos_returns"):
-            serie = metricas.get(clave)
-            if isinstance(serie, list) and len(serie) >= 20:
-                return serie
-        return None
+        corrida = rerun_strategy(definicion)
+        if not corrida.get("available"):
+            return None
+        semanales = weekly_returns(corrida["daily_returns"])
+        return semanales if len(semanales) >= MIN_WEEKS else None
 
     def _render(self, report: dict) -> None:
         w = self.stdout.write

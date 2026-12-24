@@ -12,9 +12,11 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
   strategyGeneratorService,
+  type CapacityAlphaReport,
   type StrategyDossier,
   type SpecCondition,
 } from '@/services/strategyGeneratorService'
+import CapacityAlphaSection from '@/components/generator/CapacityAlphaSection'
 
 function fmtDate(iso: string | null | undefined): string {
   if (!iso) return '—'
@@ -73,8 +75,22 @@ const CHECK_LABELS: Record<string, string> = {
   mc_p5_positive: 'Percentil 5 Monte Carlo positivo',
 }
 
-/** Documento puro: recibe el dossier ya cargado (testeable sin red). */
-export function DossierDocument({ d }: Readonly<{ d: StrategyDossier }>) {
+/** Estado de la sección de capacidad, que se carga aparte porque tarda más. */
+export interface CapacityState {
+  report: CapacityAlphaReport | null
+  loading: boolean
+  error?: string
+}
+
+/**
+ * Documento puro: recibe el dossier ya cargado (testeable sin red). La sección
+ * de alfa ajustada por capacidad solo aparece si se le pasa su estado: re-ejecuta
+ * la estrategia y construye los factores, y no debe retrasar el resto.
+ */
+export function DossierDocument({ d, capacity }: Readonly<{
+  d: StrategyDossier
+  capacity?: CapacityState
+}>) {
   const id = d.identity
   const m = d.stored_evidence.robustness_metrics
   const h = d.stored_evidence.holdout_metrics
@@ -187,6 +203,17 @@ export function DossierDocument({ d }: Readonly<{ d: StrategyDossier }>) {
         )}
       </Section>
 
+      {/* Alfa ajustada por capacidad */}
+      {capacity && (
+        <Section title="Alfa ajustada por capacidad (hasta qué tamaño queda ventaja)">
+          <CapacityAlphaSection
+            report={capacity.report}
+            loading={capacity.loading}
+            error={capacity.error}
+          />
+        </Section>
+      )}
+
       {/* Track record */}
       <Section title="Track record real (paper trading del usuario)">
         {d.track_record.accounts.length === 0 ? (
@@ -232,6 +259,7 @@ export default function StrategyDossierPage() {
   const { id } = useParams<{ id: string }>()
   const [dossier, setDossier] = useState<StrategyDossier | null>(null)
   const [error, setError] = useState('')
+  const [capacity, setCapacity] = useState<CapacityState>({ report: null, loading: true })
 
   useEffect(() => {
     let cancelled = false
@@ -239,6 +267,13 @@ export default function StrategyDossierPage() {
     strategyGeneratorService.getDossier(Number(id))
       .then((d) => { if (!cancelled) setDossier(d) })
       .catch(() => { if (!cancelled) setError('No se pudo cargar el dossier.') })
+    // En paralelo y sin bloquear el documento: re-ejecuta la estrategia.
+    setCapacity({ report: null, loading: true })
+    strategyGeneratorService.getCapacityAlpha(Number(id))
+      .then((r) => { if (!cancelled) setCapacity({ report: r, loading: false }) })
+      .catch(() => {
+        if (!cancelled) setCapacity({ report: null, loading: false, error: 'No se pudo calcular la capacidad.' })
+      })
     return () => { cancelled = true }
   }, [id])
 
@@ -259,7 +294,7 @@ export default function StrategyDossierPage() {
 
       {error && <p className="text-center text-red-400 text-sm py-12">{error}</p>}
       {!error && !dossier && <p className="text-center text-slate-500 text-sm py-12">Preparando el dossier…</p>}
-      {dossier && <DossierDocument d={dossier} />}
+      {dossier && <DossierDocument d={dossier} capacity={capacity} />}
     </div>
   )
 }
