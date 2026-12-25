@@ -1886,7 +1886,7 @@ npx vitest run src/components/generator/PaperTradingPanel # 12 tests · el «no�
 
 ---
 
-## 1.348.0 · El techo de capacidad: dónde la ventaja se come a sí misma
+## 1.348.0 · El techo de capacidad (consolidado en 1.349.0 — ver más abajo)
 
 ### La pregunta que ninguna de las dos mitades respondía
 
@@ -2093,3 +2093,94 @@ pytest tests/unit/test_broker_connectivity.py   # 4 tests · el broker conecta
 La lección general, que vale más que el arreglo: **sin fichero de bloqueo, un pin
 suelto en una dependencia transitiva es una bomba con fecha de activación**, y la
 fecha la pone el día en que alguien instale en limpio.
+
+---
+
+## 1.349.0 · Dos módulos para la misma pregunta: consolidación
+
+### El defecto
+
+La versión 1.348.0 dejó el repositorio con **dos implementaciones del techo de
+capacidad**, hechas en paralelo y con nombres que se confunden:
+
+| | `capacity_alpha` | `alpha_capacity` |
+|---|---|---|
+| objeto | una **estrategia**, desde su backtest | una **cartera de factores**, desde el panel |
+| rotación | la real negociada | medida sobre la pertenencia al quintil |
+| liquidez | un ADV | **uno por pata** |
+| incertidumbre del alfa | **techo prudente** con el extremo inferior al 95 % | solo documentada |
+| cableado | endpoint + frontend | solo comando |
+
+Las dos resolvían la misma aritmética. Mantenerlas separadas no era una opción
+defendible: dos módulos cuyos nombres son anagramas el uno del otro es una trampa
+para quien venga después, y la duplicación de la fórmula garantiza que un día se
+arregle un fallo en una y no en la otra.
+
+### Lo que decidió cuál sobrevive
+
+No la antigüedad ni la autoría, sino **qué le falta a cada una**:
+
+- `capacity_alpha` tenía lo que no se puede improvisar: el **techo prudente**, que
+  resuelve con un número la incertidumbre que la otra solo describía en prosa. El
+  techo depende del *cuadrado* del alfa, así que un alfa con t = 2,1 puede tener un
+  techo cuatro veces menor en el extremo inferior de su intervalo. Documentarlo no
+  es lo mismo que calcularlo.
+- `alpha_capacity` tenía el **coste por pata**, que es la tesis entera: el alfa de
+  los factores de tamaño vive en los activos pequeños y el peaje también.
+
+Así que sobrevive `capacity_alpha` **con el coste por pata dentro**.
+
+### La prueba que autorizaba el refactor
+
+La generalización a N patas tenía que reproducir **exactamente** la forma cerrada
+que ya estaba en producción y cableada al frontend. Con una pata de peso 1:
+
+```
+K = T·γ·σ·√(f/ADV)   →   A* = (α/K)² = (ADV/f)·(α/(T·γ·σ))²
+```
+
+que es la fórmula original. Verificado sobre cuatro casos de parámetros muy
+distintos: **peor diferencia relativa 2,3·10⁻¹⁶**, un ULP. El camino en producción
+no cambió ni un decimal, y hay un test parametrizado que lo fija para siempre.
+
+Ahora hay **una sola aritmética** en el módulo: `_ceiling` ya no tiene fórmula
+propia, construye una pata y pasa por el coeficiente.
+
+### Lo que quedó
+
+```
+src/core/domain/services/capacity_alpha.py
+    Leg, leg_cost_coefficient, leg_execution_ceiling   ← coste por pata
+    net_alpha_curve(...)        ← una estrategia (sin cambios de comportamiento)
+    portfolio_capacity(...)     ← N patas, misma aritmética
+    legs_from_panel(...)        ← ADV, volatilidad y rotación medidos del panel
+```
+
+Un comando con dos modos que **no se pueden mezclar**:
+
+```bash
+python manage.py capacity_alpha --strategy 12            # una estrategia
+python manage.py capacity_alpha --portfolio size --alpha 30   # cartera de factores
+```
+
+`--alpha` solo existe en el modo cartera, y pasarlo con `--strategy` se rechaza:
+una estrategia trae su alfa medido, y sustituirlo por uno supuesto produciría una
+cifra que parece medida y no lo es. En el modo cartera el alfa hipotética va sin
+`t`, así que **no hay techo prudente** y la salida lo dice en vez de fingir uno —
+que sería la peor clase de cifra: la que parece prudente sin serlo.
+
+Retirados: `alpha_capacity.py`, su comando, su test de integración y su nota
+metodológica duplicada. El test unitario se **migró**, no se borró.
+
+```bash
+pytest tests/unit/domain/test_capacity_alpha_legs.py     # 41 tests · N patas
+pytest tests/integration/test_capacity_alpha_portfolio.py # 14 tests · el modo cartera
+```
+
+### La lección
+
+Dos sesiones trabajando sobre la misma rama produjeron la misma funcionalidad el
+mismo día. El coste no fue el trabajo repetido —ambas versiones tenían algo que a
+la otra le faltaba, y consolidarlas dio algo mejor que cualquiera de las dos— sino
+que **durante unas horas el repositorio tuvo dos respuestas a la misma pregunta**,
+que es exactamente lo que un motor de grado institucional no se puede permitir.

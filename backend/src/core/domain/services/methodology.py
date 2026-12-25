@@ -478,48 +478,6 @@ NOTES: tuple[dict, ...] = (
             "el que el modelo supone."),
     },
     {
-        "key": "alpha_capacity",
-        "title": "Techo de capacidad del alfa",
-        "what": (
-            "El tamaño de cartera a partir del cual el coste de ejecución se come la "
-            "ventaja. Une las dos mitades que este motor medía por separado y nunca "
-            "había juntado: el alfa frente a los tres factores de cripto y el coste "
-            "de ejecutarla. Devuelve la alfa neta en función del nocional y el punto "
-            "donde cruza cero. Es la tesis del capital pequeño convertida en número: "
-            "una ventaja que existe porque el activo es demasiado estrecho para un "
-            "fondo es, por construcción, una ventaja con techo."),
-        "assumptions": (
-            "Que la rotación medida sobre el pasado se mantiene, y que el volumen "
-            "medio diario de cada pata no cae cuando uno empieza a operar en ella. "
-            "Las dos cosas fallan a la vez justo cuando importa: en un activo "
-            "estrecho, el propio flujo mueve el volumen. El coste se calcula POR "
-            "PATA y con su propio volumen, no con un promedio del universo, porque "
-            "el alfa de una cartera larga-corta por quintiles vive en los activos "
-            "pequeños y el peaje también: un volumen agregado subestimaría el coste "
-            "a la mitad o menos. Y dentro de cada pata el impacto se evalúa sobre el "
-            "nocional POR ACTIVO, porque repartir un millón entre veinte monedas son "
-            "veinte órdenes de cincuenta mil y el modelo es cóncavo."),
-        "limits": (
-            "El techo sale de un MODELO de impacto —raíz cuadrada, calibrado con "
-            "volumen y volatilidad— y no de haber mirado la profundidad del libro; "
-            "su parámetro `gamma` es libre y no está calibrado contra ejecuciones "
-            "propias. En un momento de estrés el coste real es mayor y el techo, por "
-            "tanto, más bajo. El alfa de partida es una ESTIMACIÓN con su error, y el "
-            "techo hereda esa incertidumbre AL CUADRADO porque Q* = (alfa/K)²: "
-            "duplicar el alfa estimada cuadruplica el techo, así que la cifra se lee "
-            "como un orden de magnitud y no como una frontera. Se publican DOS "
-            "techos, que responden a preguntas distintas —si la orden se puede "
-            "llenar en un día, y si todavía gana dinero— y se dice cuál ata, porque "
-            "confundirlos lleva a operar un tamaño ejecutable que ya no es rentable. "
-            "Una rotación medida de cero no significa que operar sea gratis: "
-            "significa que la medición, basada en cambios de pertenencia al quintil, "
-            "no capta el coste de establecer la posición ni el de devolver los pesos "
-            "a su objetivo, y entonces la salida avisa de que el techo está "
-            "sobreestimado. Y si el estudio de factores dijo SIN_ALFA no se devuelve "
-            "techo: dimensionar una ventaja que no pasó su contraste produce una "
-            "cifra creíble sobre nada."),
-    },
-    {
         "key": "capacity_alpha",
         "title": "Alfa ajustada por capacidad y techo de patrimonio",
         "what": (
@@ -536,7 +494,16 @@ NOTES: tuple[dict, ...] = (
             "tiene); que el volumen medio y la volatilidad de los últimos 30 días "
             "describen la liquidez en la que se va a operar; y que cada semana de la "
             "estrategia se empareja con la semana del factor por su etiqueta, no "
-            "por su posición."),
+            "por su posición. En el modo de CARTERA DE FACTORES hay un supuesto "
+            "menos y uno más explícito: el coste se calcula POR PATA con el volumen "
+            "de cada una y no con un promedio del universo, porque el alfa de los "
+            "factores de tamaño vive en los activos pequeños y el peaje se concentra "
+            "en esa misma pata —medido, la pata ilíquida pone el 96 % del coste, y "
+            "un volumen agregado lo subestimaría a la mitad o menos, porque el "
+            "modelo es cóncavo y el dinero se pierde en la cola—; y la rotación no "
+            "se supone, se mide sobre la pertenencia real a los quintiles: una "
+            "ordenación por tamaño renueva el 5–20 % de la pata y una por momento "
+            "cerca del 80 %, lo que cambia el techo por un factor de cinco."),
         "limits": (
             "Hereda todos los límites del alfa frente a factores: universo de "
             "supervivientes, tamaño aproximado con volumen y un mínimo económico "
