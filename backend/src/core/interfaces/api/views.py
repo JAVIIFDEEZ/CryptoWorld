@@ -16,6 +16,8 @@ Lo que las views NUNCA deben hacer:
 Principio aplicado: Single Responsibility + Clean Architecture.
 """
 
+import logging
+
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
@@ -154,6 +156,9 @@ from core.infrastructure.persistence.models import User as UserModel
 from core.domain.services.user_domain_service import UserDomainService
 
 
+logger = logging.getLogger(__name__)
+
+
 # ── Health Check ───────────────────────────────────────────────────
 
 class HealthCheckView(APIView):
@@ -207,10 +212,56 @@ class HealthCheckView(APIView):
 
         return components
 
+    @staticmethod
+    def _record(checks: dict) -> None:
+        """Deja constancia DURADERA de lo que esta llamada vio.
+
+        Antes este endpoint decía el estado del instante y no escribía nada. Esa
+        carencia se midió de la peor manera: el broker de Celery estuvo caído por
+        un conflicto de dependencias, cada llamada aquí lo reportaba como
+        «degraded», las 16 tareas periódicas no arrancaban, y no quedó rastro de
+        nada. Quien no llamara en ese momento no se enteraba nunca.
+
+        Registrar y resolver van en la misma pasada porque el hecho útil no es
+        «el broker está caído» sino «estuvo caído de 13:40 a 15:02», y eso solo
+        existe si alguien cierra la incidencia cuando el componente vuelve.
+
+        Nunca lanza, y el `try` de aquí NO sobra aunque `incidents.record` ya
+        tenga el suyo: este endpoint es el que Railway y Docker usan para decidir
+        si el contenedor sigue vivo. Un 500 aquí no es una página de error, es un
+        BUCLE DE REINICIO. La defensa se pone en los dos sitios a propósito, y lo
+        comprueba un test que fuerza el fallo del registrador.
+        """
+        try:
+            from core.application.use_cases import incidents
+
+            for componente, estado in checks.items():
+                if estado == "ok":
+                    incidents.resolve("dependency_down", componente)
+                else:
+                    incidents.record(
+                        "dependency_down", componente,
+                        f"La dependencia «{componente}» no responde.",
+                        # El broker caído deja sin correr las tareas periódicas,
+                        # así que el motor sigue sirviendo señales sobre datos
+                        # que ya no se refrescan. Eso es crítico con capital
+                        # real: no falla ruidosamente, simplemente deja de pasar
+                        # nada.
+                        severity=("critical" if componente == "celery_broker"
+                                  else "degraded"),
+                        detail=("Detectado por el sondeo de /api/health/. "
+                                "Mientras siga abierta, lo que dependa de este "
+                                "componente no está funcionando aunque el API "
+                                "responda 200."),
+                    )
+        except Exception:  # noqa: BLE001 — un 500 aquí reinicia el contenedor
+            logger.exception("no se pudo registrar el estado de salud")
+
     def get(self, request):
         components = self._check_components()
         checks = {k: v for k, v in components.items() if k != "email_backend"}
         overall = "ok" if all(v == "ok" for v in checks.values()) else "degraded"
+        self._record(checks)
         return Response(
             {
                 "status": overall,
@@ -220,6 +271,43 @@ class HealthCheckView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
+
+class IncidentsView(APIView):
+    """
+    GET /api/incidents — Qué se rompió, desde cuándo y cuánto duró.
+
+    `/api/health/` responde «¿falla ahora?». Esta responde la que de verdad hace
+    falta cuando hay capital real detrás: **«¿desde cuándo, y cuánto tiempo
+    estuvo así?»**. La diferencia dejó de ser teórica el día que el broker de
+    Celery estuvo caído por un conflicto de dependencias: la salud lo reportaba
+    en cada llamada, las tareas periódicas no arrancaban, y como nadie llamó en
+    ese momento, no quedó rastro.
+
+    Devuelve las incidencias del sistema —que no tienen dueño y afectan a todos—
+    junto con las de quien pregunta. Por omisión solo las ABIERTAS, porque la
+    lista que se mira a diario es la de lo que sigue roto; `?all=1` añade las
+    cerradas, que es como se ve la cronología.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        from core.application.use_cases import incidents
+
+        incluir_cerradas = request.query_params.get("all") in ("1", "true", "True")
+        try:
+            limite = min(max(int(request.query_params.get("limit", 50)), 1), 200)
+        except (TypeError, ValueError):
+            limite = 50
+
+        datos = incidents.list_incidents(
+            limit=limite, owner=request.user, include_resolved=incluir_cerradas)
+        return Response({
+            "incidents": datos,
+            "open_count": sum(1 for d in datos if d["open"]),
+            "includes_resolved": incluir_cerradas,
+        })
 
 
 # ── Auth Views ─────────────────────────────────────────────────────

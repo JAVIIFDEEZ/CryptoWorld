@@ -1666,3 +1666,102 @@ class DerivativeMetricPoint(models.Model):
 
     def __str__(self) -> str:
         return f"{self.symbol}@{self.venue}.{self.metric}={self.value}"
+
+
+class CriticalIncident(models.Model):
+    """
+    Libro de incidentes: qué se rompió, cuándo empezó y cuándo dejó de estarlo.
+
+    Por qué existe
+    ──────────────
+    `LiveOrderRecord` ya audita TODO intento de orden real, con su motivo de
+    fallo. Lo que no había era registro de lo que se rompe **fuera** de una
+    orden, y ese hueco se midió de la peor manera posible: el broker de Celery
+    estuvo caído por un conflicto de dependencias, `/api/health/` lo reportaba
+    como «degraded» en cada llamada, las 16 tareas periódicas no arrancaban — y
+    **no quedaba rastro de nada**. El endpoint decía el estado del instante y
+    escribía cero. Quien no llamara a la salud en ese momento no se enteraba
+    nunca.
+
+    Con capital real eso no es un detalle operativo. Si la tarea de precios deja
+    de correr, cada señal se calcula sobre datos viejos y el sistema sigue
+    pareciendo sano: no hay excepción que registrar, simplemente no pasa nada.
+
+    Lo que este modelo añade sobre un log
+    ─────────────────────────────────────
+    Un log de 205 llamadas a `logger.` que va a la consola no responde la
+    pregunta que importa, que no es «¿falla ahora?» sino **«¿desde cuándo, y
+    cuánto duró?»**. Por eso aquí hay `first_seen_at`, `last_seen_at` y
+    `resolved_at`: el hecho útil es «el broker estuvo caído de 13:40 a 15:02»,
+    no «el broker está caído».
+
+    La deduplicación no es una optimización
+    ──────────────────────────────────────
+    Una tarea que falla cada 15 minutos generaría 96 filas al día, y un libro de
+    incidentes que se inunda es un libro que nadie lee — que es exactamente el
+    fallo que este modelo viene a corregir, repetido en otra forma. Por eso el
+    `fingerprint` agrupa: el mismo problema es UNA incidencia con un contador,
+    no noventa y seis.
+    """
+
+    KIND_CHOICES = [
+        ("dependency_down", "Dependencia caída"),
+        ("kill_switch", "Kill-switch de ejecución real"),
+        ("task_failure", "Tarea periódica fallida"),
+        ("data_stale", "Datos obsoletos"),
+    ]
+    # `critical` es lo que puede costar dinero ahora mismo; `degraded`, lo que
+    # degrada el servicio sin tocar el capital. La distinción existe para que el
+    # primero no se pierda entre los segundos.
+    SEVERITY_CHOICES = [
+        ("critical", "Crítica"),
+        ("degraded", "Degradada"),
+        ("warning", "Aviso"),
+    ]
+
+    kind = models.CharField(max_length=20, choices=KIND_CHOICES, db_index=True)
+    severity = models.CharField(
+        max_length=10, choices=SEVERITY_CHOICES, default="degraded", db_index=True)
+    # De dónde vino: el componente, la tarea o el módulo. Es la columna por la
+    # que se agrupa al leer («¿qué se rompe más?»).
+    source = models.CharField(max_length=80, db_index=True)
+    # Clave de agrupación. Dos apariciones del MISMO problema comparten huella y
+    # son una sola incidencia con contador.
+    fingerprint = models.CharField(max_length=120, db_index=True)
+    summary = models.CharField(max_length=300)
+    detail = models.TextField(blank=True, default="")
+
+    # Nulos cuando la incidencia es del sistema y no de nadie en particular: un
+    # broker caído no tiene dueño, y forzar uno falsearía la consulta.
+    owner = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="incidents",
+        null=True, blank=True,
+    )
+    account = models.ForeignKey(
+        "PaperTradingAccount", on_delete=models.CASCADE, related_name="incidents",
+        null=True, blank=True,
+    )
+
+    first_seen_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    last_seen_at = models.DateTimeField(auto_now_add=True)
+    occurrences = models.PositiveIntegerField(default=1)
+    # Nulo mientras siga abierta. Es el campo que convierte el libro en una
+    # cronología en vez de una lista de quejas.
+    resolved_at = models.DateTimeField(null=True, blank=True, db_index=True)
+
+    class Meta:
+        indexes = [
+            # La consulta canónica: incidencias abiertas, las más recientes
+            # primero. `resolved_at` nulo es el filtro de «sigue pasando».
+            models.Index(fields=["resolved_at", "-last_seen_at"],
+                         name="incident_open_recent_idx"),
+            models.Index(fields=["fingerprint", "resolved_at"],
+                         name="incident_fingerprint_idx"),
+            models.Index(fields=["owner", "-first_seen_at"],
+                         name="incident_owner_idx"),
+        ]
+        ordering = ["-last_seen_at"]
+
+    def __str__(self) -> str:
+        estado = "abierta" if self.resolved_at is None else "resuelta"
+        return f"[{self.severity}] {self.source}: {self.summary[:60]} ({estado})"

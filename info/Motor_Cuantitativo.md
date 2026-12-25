@@ -2184,3 +2184,104 @@ mismo día. El coste no fue el trabajo repetido —ambas versiones tenían algo 
 la otra le faltaba, y consolidarlas dio algo mejor que cualquiera de las dos— sino
 que **durante unas horas el repositorio tuvo dos respuestas a la misma pregunta**,
 que es exactamente lo que un motor de grado institucional no se puede permitir.
+
+---
+
+## 1.350.0 · El libro de incidentes: desde cuándo, no solo si falla ahora
+
+### El hueco, medido y no supuesto
+
+Al auditar la observabilidad lo primero fue comprobar qué había de verdad, y
+resultó que **más de lo que yo había dicho antes**. `LiveOrderRecord` audita
+*todo* intento de orden real —enviada, fallida, bloqueada por el OMS— con su
+motivo, su clave de idempotencia y un estado `pending` que significa
+explícitamente «resultado desconocido: el proceso murió entre el envío y la
+confirmación». Eso ya es de grado institucional.
+
+El hueco era otro, más estrecho y más concreto: **lo que se rompe fuera de una
+orden no dejaba rastro ninguno**. Y se midió de la peor manera posible, con el
+incidente de kombu de 1.348.0:
+
+- el broker de Celery estuvo caído por un conflicto de dependencias;
+- `/api/health/` lo reportaba como `degraded` **en cada llamada**;
+- las 16 tareas periódicas no arrancaban;
+- y **no quedó constancia de nada**, porque el endpoint decía el estado del
+  instante y escribía cero.
+
+Quien no llamara a la salud en ese momento no se enteraba nunca. Con capital real
+eso no es un detalle operativo: si la tarea de precios deja de correr, cada señal
+se calcula sobre datos viejos y el sistema **sigue pareciendo sano**. No hay
+excepción que registrar — simplemente deja de pasar nada.
+
+### Lo que añade sobre un log
+
+205 llamadas a `logger.` que van a la consola no responden la pregunta que
+importa, que no es «¿falla ahora?» sino **«¿desde cuándo, y cuánto duró?»**. Por
+eso el modelo tiene `first_seen_at`, `last_seen_at` y `resolved_at`: el hecho útil
+es *«el broker estuvo caído de 13:40 a 15:02»*, no *«el broker está caído»*.
+
+Cerrar es tan importante como abrir. Sin `resolve`, el libro diría que el broker
+sigue caído para siempre, y una incidencia que nadie cierra es ruido con fecha. Por
+eso el sondeo de salud **registra y resuelve en la misma pasada**.
+
+### Las tres reglas, y por qué cada una
+
+**1. Anotar un problema no puede crear otro.** `record` se traga sus propios
+errores y devuelve `None`. No es tragarse errores de negocio: es que un libro de
+incidentes que rompe el camino principal es peor que no tenerlo.
+
+**2. Agrupar por huella.** Una tarea que falla cada 15 minutos serían 96 filas al
+día, y un libro inundado es un libro que nadie lee — que es exactamente el fallo
+que esto corrige, repetido en otra forma. La huella se construye con la *clase* del
+problema y su origen, **nunca con el texto del error**: dos fallos iguales con
+mensajes que difieren en un timestamp serían dos incidencias y volveríamos al
+mismo sitio.
+
+**3. Acotar la escritura.** Los healthchecks del contenedor llaman cada pocos
+segundos. El contador se refresca como mucho una vez por minuto.
+
+### Dos fallos propios que los tests atraparon
+
+Ninguno de los dos lo encontré razonando; los encontró el test al correr.
+
+**El endpoint de salud devolvía 500 si fallaba el registro.** `incidents.record`
+tiene su propio `try`, así que «no puede pasar» — hasta que un refactor lo quite, o
+falle el import. Y este endpoint es el que **Railway y Docker usan para decidir si
+el contenedor sigue vivo**: un 500 ahí no es una página de error, es un bucle de
+reinicio. La defensa se puso en los dos sitios, a propósito, y hay un test que
+fuerza el fallo del registrador y exige un 200.
+
+**El freno de escritura solo se armaba al refrescar, no al crear.** La llamada
+inmediatamente siguiente a abrir una incidencia encontraba el freno libre y
+escribía un UPDATE que no aportaba nada sobre algo recién abierto: cada incidencia
+costaba el doble de escrituras. Verificado: **1 escritura para 4 sondeos**.
+
+### La costura para un APM, declarada y vacía a propósito
+
+`_forward_to_apm` existe y no hace nada. No es un hueco por pereza: es el punto
+único por el que entrará Sentry, declarado ahora para que integrarlo sea cambiar
+*una función* y no buscar los sitios donde se registran incidencias. Se deja sin
+implementar porque **no se puede verificar sin red**, y cablear a ciegas una
+llamada externa en el camino de la ejecución real es precisamente la clase de cosa
+que este módulo existe para evitar.
+
+### Comprobación de punta a punta
+
+Reproduciendo el fallo real de kombu (`VersionMismatch` en `ensure_connection`):
+
+```
+severidad ....... critical
+abierta ......... 04:08:34
+cerrada ......... 04:08:36
+escrituras ...... 1 para 4 sondeos (el freno)
+sigue abierta ... False
+```
+
+`critical` y no `degraded` porque sin broker no corren las tareas periódicas: el
+motor sirve señales sobre datos que ya no se refrescan, y eso o cuesta dinero o
+impide ganarlo.
+
+```bash
+pytest tests/integration/test_incidents.py    # 23 tests
+GET /api/incidents/        # abiertas; ?all=1 añade las cerradas y la cronología
+```

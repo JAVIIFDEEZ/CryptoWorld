@@ -20,6 +20,10 @@ from core.interfaces.api import capacity_views
 urlpatterns = [
     # ── Health ─────────────────────────────────────────────────────
     path("health/", views.HealthCheckView.as_view(), name="health-check"),
+    # El historial de lo que la salud vio. `health/` dice el estado del
+    # instante; esto dice desde cuándo y cuánto duró, que es la pregunta que
+    # importa cuando algo lleva roto un rato sin que nadie mirara.
+    path("incidents/", views.IncidentsView.as_view(), name="incidents"),
 
     # ── Auth — Registro y login ─────────────────────────────────────
     path("auth/register/", views.RegisterView.as_view(), name="auth-register"),

@@ -263,6 +263,27 @@ def _concentration_blocked(owner, symbol: str, add_usd: float) -> "str | None":
         ) from exc
 
 
+def _record_kill_switch(account, summary: str, motivo: str, detail: str = "") -> None:
+    """Deja el salto del kill-switch en el libro de incidentes.
+
+    `live_error` guarda SOLO el último motivo y lo sobrescribe, así que por sí
+    mismo no responde lo que hace falta saber cuando hay dinero real detrás:
+    cuántas veces ha saltado esta cuenta, desde cuándo está parada y si siempre
+    es la misma causa. La huella incluye la cuenta y el motivo, de modo que dos
+    causas distintas en la misma cuenta son dos incidencias y no una.
+
+    Es CRÍTICA por definición: el kill-switch solo salta cuando algo impide
+    ejecutar con capital real, y eso o cuesta dinero o impide ganarlo.
+    """
+    from core.application.use_cases import incidents
+
+    incidents.record(
+        "kill_switch", f"paper_account:{account.id}", summary,
+        severity="critical", detail=detail, key=motivo,
+        owner=getattr(account, "owner", None), account=account,
+    )
+
+
 def _mirror_live(account, trade, price: float, broker_factory=None) -> None:
     """Espeja una operación de paper en el exchange REAL del usuario, con tope.
 
@@ -284,6 +305,11 @@ def _mirror_live(account, trade, price: float, broker_factory=None) -> None:
         account.live_enabled = False
         account.live_error = "Conexión de exchange no disponible: promoción desactivada."
         account.live_disabled_at = timezone.now()
+        # Esta rama vuelve ANTES de crear un `LiveOrderRecord`, así que sin esta
+        # línea el único rastro era `live_error`, que la siguiente desactivación
+        # sobrescribe. Un kill-switch sin historial no permite responder la
+        # pregunta que importa después: cuántas veces saltó y desde cuándo.
+        _record_kill_switch(account, account.live_error, "connection_unavailable")
         broadcast_notification(account.owner_id, {"kind": "live"})
         return
 
@@ -359,6 +385,7 @@ def _mirror_live(account, trade, price: float, broker_factory=None) -> None:
         account.live_disabled_at = timezone.now()
         record.status = "failed"
         record.error = str(exc)[:300]
+        _record_kill_switch(account, account.live_error, "broker_error", detail=str(exc))
         broadcast_notification(account.owner_id, {"kind": "live"})
         logger.error("paper→real kill-switch #%s: %s", account.id, exc)
     finally:
