@@ -59,6 +59,39 @@ const fmtUSD = (n: string | number) =>
 const pnlColor = (is_profit: boolean) => (is_profit ? 'text-positive' : 'text-negative')
 const pnlBg = (is_profit: boolean) => (is_profit ? 'bg-positive-soft' : 'bg-negative-soft')
 const sign = (isProfit: boolean) => (isProfit ? '+' : '')
+
+/**
+ * La cantidad a cerrar para un porcentaje de la posición abierta.
+ *
+ * Los dos fallos que corrige, medidos sobre la fórmula anterior
+ * ──────────────────────────────────────────────────────────────
+ * Antes era `Number.parseFloat((openQty * pct / 100).toFixed(10))`, y con
+ * cantidades de cripto —que llevan 8 decimales de serie y a veces más— eso
+ * rompía por los dos lados:
+ *
+ *   abierto 0.123456789123  → el 100 % daba 0.1234567891, o sea 2.3e-11 de
+ *     POLVO sin cerrar. Como `isFullClose` compara `>= openQty`, el cierre se
+ *     trataba de parcial y la posición se quedaba abierta con un resto que ya
+ *     no se podía cerrar.
+ *
+ *   abierto 0.000000123456789 → el 100 % daba 1.235e-7, MÁS de lo abierto, y
+ *     entonces la validación `close_quantity > openQty` lo rechazaba con «No
+ *     puedes cerrar más de …» justo después de pulsar el botón del 100 %. La
+ *     interfaz bloqueaba su propio botón.
+ *
+ * La corrección
+ * ─────────────
+ * El 100 % de lo abierto ES lo abierto: se devuelve `openQty` tal cual, sin
+ * multiplicar ni redondear, porque la multiplicación es por donde entra el
+ * error. Los porcentajes intermedios sí necesitan redondeo, pero se acotan con
+ * `Math.min` para que NINGUNO pueda pedir más de lo que hay abierto.
+ */
+export function closeQuantityForPct(openQty: number, pct: number): number {
+  if (!Number.isFinite(openQty) || openQty <= 0) return 0
+  if (pct >= 100) return openQty
+  const bruto = Number.parseFloat((openQty * pct / 100).toFixed(10))
+  return Math.min(openQty, Number.isFinite(bruto) ? bruto : 0)
+}
 const NOW_ISO = () => new Date().toISOString().slice(0, 16)
 
 // -- Badges --
@@ -450,7 +483,7 @@ function ClosePositionModal({
               <button key={pct} type="button"
                 onClick={() => setForm(f => ({
                   ...f,
-                  close_quantity: Number.parseFloat((openQty * pct / 100).toFixed(10)),
+                  close_quantity: closeQuantityForPct(openQty, pct),
                 }))}
                 className="flex-1 py-1 rounded bg-slate-700 hover:bg-slate-600 text-xs text-slate-300">
                 {pct}%

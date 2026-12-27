@@ -21,6 +21,84 @@ import ConfirmDialog from '@/components/ui/ConfirmDialog'
 import ExecutionAuditPanel from '@/components/trading/ExecutionAuditPanel'
 import { useTranslation } from 'react-i18next'
 
+/**
+ * Lo que impide enviar esta orden, o `null` si es enviable.
+ *
+ * Por qué devuelve el MOTIVO y no un booleano
+ * ───────────────────────────────────────────
+ * Un botón gris sin explicación es la peor forma de decir que no, y en esta
+ * pantalla el «no» importa: es la superficie desde la que una persona manda una
+ * orden con dinero real. Devolver el motivo permite escribirlo al lado del botón.
+ *
+ * Qué dejaba pasar la guarda anterior
+ * ───────────────────────────────────
+ * La condición era `!amount || (type === 'limit' && !price)`, que sobre una
+ * cadena solo descarta la vacía. Medido, dejaba pasar:
+ *
+ *   "0"        → se enviaba un importe de 0
+ *   "-5"       → se enviaba un importe NEGATIVO, y el diálogo de confirmación
+ *                llegaba a decir «Comprar -5 BTC»
+ *   "abc", " " → se enviaba NaN, que en JSON viaja como null
+ *   "Infinity" → se enviaba Infinity, también null en JSON
+ *
+ * El `type="number"` del input hace improbable la tercera fila en un navegador
+ * real, pero `min="0"` NO bloquea el valor enlazado: solo marca el campo como
+ * inválido. Un importe negativo era alcanzable escribiéndolo.
+ *
+ * Que el backend lo rechace después no es excusa: una interfaz que ofrece
+ * enviar una orden imposible ya ha fallado, y la que manda dinero real tiene
+ * que fallar antes y en claro.
+ *
+ * UN SOLO parseo, y por qué es lo importante
+ * ──────────────────────────────────────────
+ * La primera versión de esta función validaba con `Number` mientras el envío
+ * seguía usando `Number.parseFloat`, y los dos NO coinciden:
+ *
+ *   Number('0x10')            = 16        parseFloat('0x10')   = 0
+ *   Number('12abc')           = NaN       parseFloat('12abc')  = 12
+ *
+ * Es decir: la validación aprobaba 16 y se enviaba 0, o rechazaba lo que el
+ * envío habría convertido en 12. Dos parseos distintos sobre el mismo campo en
+ * la pantalla que manda dinero real es exactamente la clase de divergencia que
+ * cuesta una orden equivocada, así que esta función devuelve TAMBIÉN los números
+ * ya convertidos y el envío usa esos, no los suyos.
+ *
+ * Se unifica en `Number` y no en `parseFloat` porque `Number` es estricto:
+ * `parseFloat('12abc')` devolvería 12 ante una errata, sin avisar.
+ */
+export function parseOrder(draft: Readonly<{
+  amount: string
+  price: string
+  type: 'market' | 'limit'
+}>): { problem: string | null; amount: number; price?: number } {
+  const importe = Number(draft.amount)
+  const fallo = (motivo: string) => ({ problem: motivo, amount: NaN })
+
+  if (draft.amount.trim() === '') return fallo('Indica la cantidad.')
+  if (!Number.isFinite(importe)) return fallo('La cantidad no es un número.')
+  if (importe <= 0) return fallo('La cantidad tiene que ser mayor que cero.')
+
+  if (draft.type === 'limit') {
+    const limite = Number(draft.price)
+    if (draft.price.trim() === '') return fallo('Indica el precio límite.')
+    if (!Number.isFinite(limite)) return fallo('El precio límite no es un número.')
+    if (limite <= 0) return fallo('El precio límite tiene que ser mayor que cero.')
+    return { problem: null, amount: importe, price: limite }
+  }
+  return { problem: null, amount: importe }
+}
+
+
+/** El motivo por el que no se puede enviar, o `null`. Atajo sobre `parseOrder`. */
+export function orderProblem(draft: Readonly<{
+  amount: string
+  price: string
+  type: 'market' | 'limit'
+}>): string | null {
+  return parseOrder(draft).problem
+}
+
+
 function ModeBadge({ testnet }: Readonly<{ testnet: boolean }>) {
   const { t } = useTranslation()
   return testnet ? (
@@ -113,13 +191,32 @@ export default function TradingPage() {
     } catch { showToast('No se pudo desconectar.', 'error') }
   }
 
+  // El motivo por el que no se puede enviar, recalculado en cada render. Se usa
+  // para deshabilitar el botón Y para escribir al lado por qué.
+  const problema = orderProblem({ amount, price, type: orderType })
+
   function requestOrder() {
     if (!selected) return
+    // Segunda barrera a propósito. El botón ya está deshabilitado, pero el
+    // diálogo de confirmación muestra la cantidad en su texto, y abrirlo con una
+    // cantidad inválida produciría «Comprar -5 BTC» — una frase que nadie
+    // debería poder leer en la pantalla desde la que se manda dinero real.
+    if (problema !== null) return
     setConfirmOpen(true)
   }
 
   async function handlePlaceOrder() {
     if (!selected) return
+    // Tercera y última barrera, y la que de verdad cuenta: los números que se
+    // envían son los QUE YA VALIDÓ `parseOrder`, no un segundo parseo de las
+    // mismas cadenas. Un `Number.parseFloat` aquí volvería a abrir la
+    // divergencia que este cambio cierra.
+    const orden = parseOrder({ amount, price, type: orderType })
+    if (orden.problem !== null) {
+      showToast(orden.problem, 'error')
+      setConfirmOpen(false)
+      return
+    }
     setConfirmOpen(false)
     setBusy(true)
     try {
@@ -127,8 +224,8 @@ export default function TradingPage() {
         symbol: symbol.trim().toUpperCase(),
         side,
         type: orderType,
-        amount: Number.parseFloat(amount),
-        ...(orderType === 'limit' ? { price: Number.parseFloat(price) } : {}),
+        amount: orden.amount,
+        ...(orden.price !== undefined ? { price: orden.price } : {}),
       })
       const replayed = r.idempotent_replay ? ' (reintento: no se duplicó)' : ''
       showToast(
@@ -357,13 +454,18 @@ export default function TradingPage() {
                 )}
                 <div className="flex-1" />
                 <button onClick={requestOrder}
-                  disabled={busy || !amount || (orderType === 'limit' && !price)}
+                  disabled={busy || problema !== null}
                   className={`self-end text-sm font-bold px-5 py-2 rounded-lg text-white transition-colors disabled:opacity-50 ${
                     side === 'buy' ? 'bg-emerald-600 hover:bg-emerald-500' : 'bg-red-600 hover:bg-red-500'
                   }`}>
                   {side === 'buy' ? t('trading.buy') : t('trading.sell')} {symbol.split('/')[0] || ''}
                 </button>
               </div>
+              {/* Decir POR QUÉ no se puede enviar. Un botón gris sin explicación
+                  es la peor forma de decir que no, y menos en esta pantalla. */}
+              {problema !== null && amount.trim() !== '' && (
+                <p className="text-[11px] text-amber-300">{problema}</p>
+              )}
               {!selected.is_testnet && (
                 <p className="text-[11px] text-red-300">⚠ Conexión en modo DINERO REAL: la orden se ejecutará en el mercado.</p>
               )}
@@ -401,6 +503,13 @@ export default function TradingPage() {
         description={`${side === 'buy' ? 'Comprar' : 'Vender'} ${amount} ${symbol.split('/')[0] ?? ''} en ${symbol} (${orderType}${orderType === 'limit' ? ` @ ${price}` : ''}) vía ${selected?.exchange ?? ''}${selected?.is_testnet ? ' · dinero ficticio' : ' · SE EJECUTARÁ EN EL MERCADO REAL'}.`}
         confirmLabel="Enviar orden"
         tone={selected?.is_testnet ? 'primary' : 'danger'}
+        // `ConfirmDialog` acepta `isLoading` precisamente para deshabilitar su
+        // propio botón mientras la orden está en vuelo, y no se le estaba
+        // pasando: el afordance existía sin usarse. Cada llamada a `placeOrder`
+        // genera su PROPIO `client_order_id`, así que la idempotencia del
+        // backend protege del reintento de una misma petición, no de dos envíos
+        // distintos. Con dinero real, esa distinción vale una orden duplicada.
+        isLoading={busy}
         onConfirm={handlePlaceOrder}
         onCancel={() => setConfirmOpen(false)}
       />

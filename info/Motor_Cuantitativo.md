@@ -2285,3 +2285,117 @@ impide ganarlo.
 pytest tests/integration/test_incidents.py    # 23 tests
 GET /api/incidents/        # abiertas; ?all=1 añade las cerradas y la cronología
 ```
+
+---
+
+## 1.351.0 · Dos fallos en la aritmética del dinero, encontrados midiendo
+
+### Por dónde se empieza: medir, no cubrir
+
+El punto pendiente era «tests de frontend donde se toca el dinero», y lo primero
+fue acotar qué es eso de verdad. De 129 componentes, 91 no tienen test — pero
+esa cifra no dice nada útil. Cruzando los ficheros que tocan ejecución real
+(`live_enabled`, `placeOrder`, `client_order_id`, kill switch) resultaron **ocho**,
+y de esos solo **dos** sin test: `TradingPage.tsx` y `PortfolioPage.tsx`, que son
+justamente los dos más grandes.
+
+Con eso el trabajo deja de ser «subir cobertura» y pasa a ser «mirar las dos
+pantallas desde las que se mueve capital». La cobertura es consecuencia, no
+objetivo.
+
+### Fallo 1 · La guarda del botón de enviar orden no validaba nada
+
+`TradingPage` es la única superficie desde la que una persona manda una orden al
+mercado con su propio dinero. La condición que gobernaba el botón era:
+
+```ts
+disabled={busy || !amount || (orderType === 'limit' && !price)}
+```
+
+Sobre una cadena, `!amount` solo descarta la vacía. Medido con la expresión
+exacta:
+
+| importe escrito | ¿botón activo? | lo que se enviaba |
+|---|---|---|
+| `""` | no | — |
+| `"0"` | **sí** | `0` |
+| `"-5"` | **sí** | **`-5`** |
+| `"abc"` | **sí** | `NaN` → `null` en JSON |
+| `"Infinity"` | **sí** | `Infinity` → `null` |
+
+El `type="number"` del input hace improbable la fila de `"abc"` en un navegador
+real, pero **`min="0"` no bloquea el valor enlazado**: solo marca el campo como
+inválido. Un importe negativo era alcanzable escribiéndolo, y el diálogo de
+confirmación —que compone su texto con `amount` sin tocar— llegaba a decir
+**«Comprar -5 BTC»** justo antes del botón de enviar.
+
+Que el backend lo rechace después no es excusa: una interfaz que ofrece enviar
+una orden imposible ya ha fallado.
+
+### El hallazgo que no salió de razonar, sino de un test rojo
+
+La primera corrección validaba con `Number` mientras el envío seguía usando
+`Number.parseFloat`. Un test sobre `"0x10"` se puso rojo y destapó que **los dos
+parseos de JavaScript no coinciden**:
+
+```
+Number('0x10')   = 16      parseFloat('0x10')  = 0
+Number('12abc')  = NaN     parseFloat('12abc') = 12
+```
+
+Es decir: la validación aprobaba 16 y se enviaba 0. Dos parseos distintos sobre
+el mismo campo, en la pantalla que manda dinero real, es exactamente la clase de
+divergencia que cuesta una orden equivocada.
+
+La corrección es estructural: `parseOrder` devuelve **también los números ya
+convertidos**, y el envío usa esos. Hay un test que recorre varias entradas y
+exige que `orderProblem` y `parseOrder` nunca discrepen. Se unifica en `Number`
+y no en `parseFloat` porque `Number` es estricto: `parseFloat('12abc')` devolvería
+12 ante una errata, sin avisar.
+
+Además, el botón ahora dice **por qué** no se puede enviar. Un botón gris sin
+explicación es la peor forma de decir que no.
+
+### Fallo 2 · El botón del 100 % no cerraba la posición entera
+
+En `PortfolioPage`, los botones de cierre parcial calculaban:
+
+```ts
+close_quantity: Number.parseFloat((openQty * pct / 100).toFixed(10))
+```
+
+Con cantidades de cripto —8 decimales de serie, a veces más— eso rompía por los
+dos lados a la vez:
+
+| cantidad abierta | el 100 % daba | consecuencia |
+|---|---|---|
+| `0.123456789123` | `0.1234567891` | **2,3·10⁻¹¹ de polvo** sin cerrar |
+| `0.000000123456789` | `1.235e-7` | **más de lo abierto** |
+
+En el primer caso, como `isFullClose` compara `close_quantity >= openQty`, el
+cierre se trataba de **parcial** y la posición quedaba abierta con un resto que ya
+no se podía cerrar. En el segundo, la validación `close_quantity > openQty`
+rechazaba la operación con «No puedes cerrar más de …» **inmediatamente después de
+pulsar el botón del 100 %**: la interfaz bloqueaba su propio botón.
+
+La corrección parte de una observación simple: **el 100 % de lo abierto es lo
+abierto**. Se devuelve `openQty` tal cual, sin multiplicar ni redondear, porque la
+multiplicación es por donde entra el error. Los porcentajes intermedios sí
+necesitan redondeo, pero van acotados con `Math.min` para que ninguno pueda pedir
+más de lo que hay.
+
+### Lo que no se tocó, y por qué
+
+`ConfirmDialog` acepta `isLoading` para deshabilitar su propio botón mientras la
+orden está en vuelo, y no se le estaba pasando: el afordance existía sin usarse.
+Ahora recibe `busy`. No se afirma que esto evitara una orden duplicada —React
+cierra el diálogo tras el primer clic—, pero sí que cada llamada a `placeOrder`
+genera su **propio** `client_order_id`, así que la idempotencia del backend
+protege del reintento de una misma petición, no de dos envíos distintos.
+
+```bash
+npx vitest run src/pages/TradingPage.test.tsx    # 23 tests
+npx vitest run src/pages/PortfolioPage.test.tsx  # 11 tests
+```
+
+Suite de frontend: 324 tests en 51 ficheros, `tsc --noEmit` y `eslint` limpios.
