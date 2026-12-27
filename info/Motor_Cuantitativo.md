@@ -2399,3 +2399,94 @@ npx vitest run src/pages/PortfolioPage.test.tsx  # 11 tests
 ```
 
 Suite de frontend: 324 tests en 51 ficheros, `tsc --noEmit` y `eslint` limpios.
+
+---
+
+## 1.352.0 · Partir views.py sin tocar una línea de lógica
+
+### Por qué importa, y por qué no es estético
+
+`views.py` tenía 4.042 líneas, 123 vistas y una cabecera de 163 líneas de imports
+que ninguna vista usa entera. El coste no es la estética: **en esta misma sesión,
+dos ramas tocando ese fichero a la vez produjeron un merge con conflictos**. Un
+fichero que todo el mundo tiene que tocar es un punto de contención garantizado,
+y con capital real lo que se paga es la lentitud y el riesgo de cada cambio.
+
+La convención ya existía en el propio código. `capacity_views.py` lo dice en su
+docstring: *«Las vistas nuevas nacen en su propio módulo por contexto»*. Esto es
+ese mismo corte aplicado hacia atrás, no una norma nueva.
+
+### Lo que hace seguro un refactor de 4.000 líneas
+
+Tres medidas antes de mover nada:
+
+**1. Medir quién depende.** Solo `urls.py` importa las vistas, y lo hace como
+`views.XxxView`. Ningún test importa nombres directamente: todos pasan por URL.
+Eso reduce la superficie de rotura a un único fichero.
+
+**2. Sacar los rangos del AST, no a ojo.** En un fichero de 4.000 líneas, contar
+líneas a mano es cómo se pierde el final de una clase. Los límites de cada clase
+salen de `ast`, y un comprobante verifica que el bloque es contiguo —que entre
+clase y clase solo hay comentarios o blancos— antes de permitir el corte.
+
+**3. Deducir los imports, no copiarlos.** Cada módulo nuevo recorre los nombres
+que su bloque usa de verdad y se queda con esos, **con sus alias**. Copiar la
+cabecera entera habría trasladado el problema.
+
+### El verificador, que es la pieza que de verdad autoriza el cambio
+
+Un traslado verbatim tiene una propiedad comprobable: **cada clase tiene que salir
+byte a byte idéntica a como entró**. El verificador extrae el código fuente de
+cada clase del fichero original y del nuevo con `ast.get_source_segment` y los
+compara.
+
+```
+auth_views.py     17 clases comparadas · con diferencias: 0
+onchain_views.py  23 clases comparadas · con diferencias: 0
+```
+
+Sin esa comprobación, «no he cambiado nada» es una afirmación de confianza. Con
+ella, es un hecho.
+
+### El fallo que atrapó, y que habría llegado a producción
+
+Al generar la cabecera de `auth_views.py` normalicé dos imports con alias:
+
+```python
+send_verification_email as send_verification_email_task
+```
+
+quedó como `send_verification_email`, mientras el código seguía llamando
+`send_verification_email_task`. Eso es un **`NameError` en el registro de usuario
+y en la recuperación de contraseña** — dos de los caminos más usados de la
+aplicación. Lo detectó el comprobante de imports huérfanos, que señaló dos
+importados y no usados donde no debía haber ninguno.
+
+La lección es la que ya aparece en otros puntos de este documento: en un traslado
+verbatim, **cualquier «mejora» de paso es una vía de entrada para un fallo**. Los
+alias se restauraron tal cual estaban.
+
+### Hallazgo preexistente
+
+Comparando contra el fichero original, **cinco imports ya estaban muertos antes
+del corte**: `LoginInputDTO`, `OnChainMetricPointSerializer`,
+`PasswordResetRequestDTO`, `RequestPasswordResetUseCase` y
+`SendVerificationEmailUseCase`. No los dejó este refactor; estaban ahí. Se
+eliminan ahora, y se anotan como lo que son: código muerto que nadie había visto
+porque nadie lee 163 líneas de imports.
+
+### Resultado
+
+| | antes | después |
+|---|---|---|
+| `views.py` | 4.042 líneas, 123 clases | **2.808 líneas, 83 clases** |
+| `auth_views.py` | — | 712 líneas, 17 clases |
+| `onchain_views.py` | — | 586 líneas, 23 clases |
+| imports huérfanos | 5 | **0** |
+
+Quedan siete dominios por sacar (mercado, estrategias, portfolio, trading,
+alertas, analítica de ejecución, infraestructura). El procedimiento es el de
+arriba y está probado; cada corte siguiente es mecánico y verificable igual.
+
+Verificación: `manage.py check` limpio, 264 rutas resuelven, y la suite completa
+en verde.

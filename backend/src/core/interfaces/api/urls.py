@@ -15,6 +15,8 @@ from rest_framework_simplejwt.views import TokenRefreshView
 
 from core.interfaces.api import views
 from core.interfaces.api import admin_views
+from core.interfaces.api import auth_views
+from core.interfaces.api import onchain_views
 from core.interfaces.api import capacity_views
 
 urlpatterns = [
@@ -26,64 +28,64 @@ urlpatterns = [
     path("incidents/", views.IncidentsView.as_view(), name="incidents"),
 
     # ── Auth — Registro y login ─────────────────────────────────────
-    path("auth/register/", views.RegisterView.as_view(), name="auth-register"),
-    path("auth/login/", views.LoginView.as_view(), name="auth-login"),
-    path("auth/logout/", views.LogoutView.as_view(), name="auth-logout"),
-    path("auth/me/", views.MeView.as_view(), name="auth-me"),
+    path("auth/register/", auth_views.RegisterView.as_view(), name="auth-register"),
+    path("auth/login/", auth_views.LoginView.as_view(), name="auth-login"),
+    path("auth/logout/", auth_views.LogoutView.as_view(), name="auth-logout"),
+    path("auth/me/", auth_views.MeView.as_view(), name="auth-me"),
 
     # Renovar access_token usando refresh_token (SimpleJWT built-in)
     path("auth/token/refresh/", TokenRefreshView.as_view(), name="token-refresh"),
 
     # ── Auth — Verificación de email ───────────────────────────────
-    path("auth/verify-email/", views.VerifyEmailView.as_view(), name="auth-verify-email"),
+    path("auth/verify-email/", auth_views.VerifyEmailView.as_view(), name="auth-verify-email"),
     path(
         "auth/verify-email/resend/",
-        views.ResendVerificationEmailView.as_view(),
+        auth_views.ResendVerificationEmailView.as_view(),
         name="auth-verify-email-resend",
     ),
 
     # ── Auth — Recuperación de contraseña ──────────────────────────
     path(
         "auth/password-reset/",
-        views.PasswordResetRequestView.as_view(),
+        auth_views.PasswordResetRequestView.as_view(),
         name="auth-password-reset",
     ),
     path(
         "auth/password-reset/confirm/",
-        views.PasswordResetConfirmView.as_view(),
+        auth_views.PasswordResetConfirmView.as_view(),
         name="auth-password-reset-confirm",
     ),
 
     # ── Auth — Cambio de contraseña (autenticado) ──────────────────
     path(
         "auth/change-password/",
-        views.ChangePasswordView.as_view(),
+        auth_views.ChangePasswordView.as_view(),
         name="auth-change-password",
     ),
     # ── Auth — Cambio de email (con verificación al nuevo correo) ──
     path(
         "auth/change-email/",
-        views.ChangeEmailRequestView.as_view(),
+        auth_views.ChangeEmailRequestView.as_view(),
         name="auth-change-email",
     ),
     path(
         "auth/change-email/confirm/",
-        views.ChangeEmailConfirmView.as_view(),
+        auth_views.ChangeEmailConfirmView.as_view(),
         name="auth-change-email-confirm",
     ),
     path(
         "auth/delete-account/",
-        views.DeleteAccountView.as_view(),
+        auth_views.DeleteAccountView.as_view(),
         name="auth-delete-account",
     ),
     # ── Auth — 2FA (TOTP / Google Authenticator) ───────────────────
-    path("auth/2fa/setup/", views.Setup2FAView.as_view(), name="auth-2fa-setup"),
-    path("auth/2fa/enable/", views.Enable2FAView.as_view(), name="auth-2fa-enable"),
-    path("auth/2fa/disable/", views.Disable2FAView.as_view(), name="auth-2fa-disable"),
-    path("auth/2fa/login/", views.Verify2FALoginView.as_view(), name="auth-2fa-login"),
+    path("auth/2fa/setup/", auth_views.Setup2FAView.as_view(), name="auth-2fa-setup"),
+    path("auth/2fa/enable/", auth_views.Enable2FAView.as_view(), name="auth-2fa-enable"),
+    path("auth/2fa/disable/", auth_views.Disable2FAView.as_view(), name="auth-2fa-disable"),
+    path("auth/2fa/login/", auth_views.Verify2FALoginView.as_view(), name="auth-2fa-login"),
     path(
         "auth/2fa/recovery-codes/",
-        views.Regenerate2FARecoveryCodesView.as_view(),
+        auth_views.Regenerate2FARecoveryCodesView.as_view(),
         name="auth-2fa-recovery-codes",
     ),
 
@@ -226,29 +228,29 @@ urlpatterns = [
     # ── Market Intelligence ─────────────────────────────────────────
     path("market/overview/", views.MarketOverviewView.as_view(), name="market-overview"),
     path("market/fx/", views.FxRatesView.as_view(), name="market-fx"),
-    path("blockchain/metrics/", views.BlockchainMetricsView.as_view(), name="blockchain-metrics"),
-    path("blockchain/multichain/", views.MultiChainStatsView.as_view(), name="blockchain-multichain"),
-    path("blockchain/wallet/", views.WalletOverviewView.as_view(), name="blockchain-wallet"),
-    path("blockchain/pulse/", views.OnChainMarketPulseView.as_view(), name="blockchain-pulse"),
-    path("blockchain/wallet/dossier/", views.WalletDossierView.as_view(), name="blockchain-wallet-dossier"),
-    path("blockchain/wallet/chains/", views.WalletChainsView.as_view(), name="blockchain-wallet-chains"),
-    path("blockchain/wallet/history/", views.WalletBalanceHistoryView.as_view(), name="blockchain-wallet-history"),
-    path("blockchain/health/", views.ChainHealthView.as_view(), name="blockchain-health"),
-    path("blockchain/history/", views.ChainMetricHistoryView.as_view(), name="blockchain-history"),
-    path("blockchain/movements/", views.WhaleMovementsView.as_view(), name="blockchain-movements"),
-    path("blockchain/forensics/flow/", views.OnChainFlowTraceView.as_view(), name="blockchain-forensics-flow"),
-    path("blockchain/forensics/concentration/", views.OnChainConcentrationView.as_view(), name="blockchain-forensics-concentration"),
-    path("blockchain/forensics/fingerprint/", views.OnChainFingerprintView.as_view(), name="blockchain-forensics-fingerprint"),
-    path("blockchain/forensics/risk/", views.OnChainRiskScoreView.as_view(), name="blockchain-forensics-risk"),
-    path("blockchain/forensics/approvals/", views.OnChainApprovalsView.as_view(), name="blockchain-forensics-approvals"),
-    path("blockchain/forensics/entity/", views.OnChainEntityGraphView.as_view(), name="blockchain-forensics-entity"),
-    path("blockchain/forensics/token-safety/", views.OnChainTokenSafetyView.as_view(), name="blockchain-forensics-token-safety"),
-    path("blockchain/forensics/dossier/", views.OnChainAddressDossierView.as_view(), name="blockchain-forensics-dossier"),
-    path("blockchain/forensics/wash-trading/", views.OnChainWashTradingView.as_view(), name="blockchain-forensics-wash-trading"),
-    path("blockchain/pressure/", views.OnChainPressureView.as_view(), name="blockchain-pressure"),
-    path("blockchain/smartmoney/", views.SmartMoneyView.as_view(), name="blockchain-smartmoney"),
-    path("blockchain/watchlist/", views.AddressWatchlistView.as_view(), name="blockchain-watchlist"),
-    path("blockchain/watchlist/<int:watch_id>/", views.AddressWatchlistItemView.as_view(), name="blockchain-watchlist-item"),
+    path("blockchain/metrics/", onchain_views.BlockchainMetricsView.as_view(), name="blockchain-metrics"),
+    path("blockchain/multichain/", onchain_views.MultiChainStatsView.as_view(), name="blockchain-multichain"),
+    path("blockchain/wallet/", onchain_views.WalletOverviewView.as_view(), name="blockchain-wallet"),
+    path("blockchain/pulse/", onchain_views.OnChainMarketPulseView.as_view(), name="blockchain-pulse"),
+    path("blockchain/wallet/dossier/", onchain_views.WalletDossierView.as_view(), name="blockchain-wallet-dossier"),
+    path("blockchain/wallet/chains/", onchain_views.WalletChainsView.as_view(), name="blockchain-wallet-chains"),
+    path("blockchain/wallet/history/", onchain_views.WalletBalanceHistoryView.as_view(), name="blockchain-wallet-history"),
+    path("blockchain/health/", onchain_views.ChainHealthView.as_view(), name="blockchain-health"),
+    path("blockchain/history/", onchain_views.ChainMetricHistoryView.as_view(), name="blockchain-history"),
+    path("blockchain/movements/", onchain_views.WhaleMovementsView.as_view(), name="blockchain-movements"),
+    path("blockchain/forensics/flow/", onchain_views.OnChainFlowTraceView.as_view(), name="blockchain-forensics-flow"),
+    path("blockchain/forensics/concentration/", onchain_views.OnChainConcentrationView.as_view(), name="blockchain-forensics-concentration"),
+    path("blockchain/forensics/fingerprint/", onchain_views.OnChainFingerprintView.as_view(), name="blockchain-forensics-fingerprint"),
+    path("blockchain/forensics/risk/", onchain_views.OnChainRiskScoreView.as_view(), name="blockchain-forensics-risk"),
+    path("blockchain/forensics/approvals/", onchain_views.OnChainApprovalsView.as_view(), name="blockchain-forensics-approvals"),
+    path("blockchain/forensics/entity/", onchain_views.OnChainEntityGraphView.as_view(), name="blockchain-forensics-entity"),
+    path("blockchain/forensics/token-safety/", onchain_views.OnChainTokenSafetyView.as_view(), name="blockchain-forensics-token-safety"),
+    path("blockchain/forensics/dossier/", onchain_views.OnChainAddressDossierView.as_view(), name="blockchain-forensics-dossier"),
+    path("blockchain/forensics/wash-trading/", onchain_views.OnChainWashTradingView.as_view(), name="blockchain-forensics-wash-trading"),
+    path("blockchain/pressure/", onchain_views.OnChainPressureView.as_view(), name="blockchain-pressure"),
+    path("blockchain/smartmoney/", onchain_views.SmartMoneyView.as_view(), name="blockchain-smartmoney"),
+    path("blockchain/watchlist/", onchain_views.AddressWatchlistView.as_view(), name="blockchain-watchlist"),
+    path("blockchain/watchlist/<int:watch_id>/", onchain_views.AddressWatchlistItemView.as_view(), name="blockchain-watchlist-item"),
     # ── Trading real multi-exchange (ccxt, manual, testnet por defecto) ──
     path("trading/risk-policy/", views.LiveRiskPolicyView.as_view(), name="trading-risk-policy"),
     path("trading/connections/", views.TradingConnectionsView.as_view(), name="trading-connections"),
