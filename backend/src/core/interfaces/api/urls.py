@@ -17,6 +17,9 @@ from core.interfaces.api import views
 from core.interfaces.api import admin_views
 from core.interfaces.api import auth_views
 from core.interfaces.api import onchain_views
+from core.interfaces.api import trading_views
+from core.interfaces.api import strategy_views
+from core.interfaces.api import execution_views
 from core.interfaces.api import capacity_views
 
 urlpatterns = [
@@ -103,37 +106,37 @@ urlpatterns = [
     path("analysis/mtf/", views.MtfConfluenceView.as_view(), name="analysis-mtf"),
     path("analysis/levels/", views.PriceStructureView.as_view(), name="analysis-levels"),
     path("analysis/quant/", views.QuantSnapshotView.as_view(), name="analysis-quant"),
-    path("analysis/derivatives/", views.DerivativesView.as_view(), name="analysis-derivatives"),
-    path("analysis/execution-cost/", views.ExecutionCostView.as_view(), name="analysis-execution-cost"),
-    path("methodology/", views.MethodologyView.as_view(), name="methodology"),
-    path("market/regime/", views.MarketRegimeView.as_view(), name="market-regime"),
-    path("market/correlation-map/", views.CorrelationMapView.as_view(),
+    path("analysis/derivatives/", execution_views.DerivativesView.as_view(), name="analysis-derivatives"),
+    path("analysis/execution-cost/", execution_views.ExecutionCostView.as_view(), name="analysis-execution-cost"),
+    path("methodology/", execution_views.MethodologyView.as_view(), name="methodology"),
+    path("market/regime/", execution_views.MarketRegimeView.as_view(), name="market-regime"),
+    path("market/correlation-map/", execution_views.CorrelationMapView.as_view(),
          name="market-correlation-map"),
-    path("market/execution-window/", views.ExecutionWindowView.as_view(),
+    path("market/execution-window/", execution_views.ExecutionWindowView.as_view(),
          name="market-execution-window"),
-    path("market/lead-lag/", views.LeadLagView.as_view(), name="market-lead-lag"),
-    path("oms/tca/", views.ExecutionTcaView.as_view(), name="oms-tca"),
-    path("data/health/", views.OhlcvHealthView.as_view(), name="data-health"),
-    path("oms/audit/", views.ExecutionAuditView.as_view(), name="oms-audit"),
+    path("market/lead-lag/", execution_views.LeadLagView.as_view(), name="market-lead-lag"),
+    path("oms/tca/", execution_views.ExecutionTcaView.as_view(), name="oms-tca"),
+    path("data/health/", execution_views.OhlcvHealthView.as_view(), name="data-health"),
+    path("oms/audit/", execution_views.ExecutionAuditView.as_view(), name="oms-audit"),
     path("analysis/predict/", views.PredictPriceView.as_view(), name="analysis-predict"),
     path("analysis/predictions/", views.PredictionTrackRecordView.as_view(), name="analysis-predictions"),
     path("analysis/predictions/monitoring/", views.PredictionMonitoringView.as_view(), name="analysis-predictions-monitoring"),
     path("analysis/confluence/", views.ConfluenceView.as_view(), name="analysis-confluence"),
     path("analysis/patterns/", views.DetectPatternsView.as_view(), name="analysis-patterns"),
-    path("analysis/backtest/", views.RunBacktestView.as_view(), name="analysis-backtest"),
+    path("analysis/backtest/", strategy_views.RunBacktestView.as_view(), name="analysis-backtest"),
     path(
         "analysis/backtest/robust/",
-        views.RobustBacktestLaunchView.as_view(),
+        strategy_views.RobustBacktestLaunchView.as_view(),
         name="analysis-backtest-robust",
     ),
     path(
         "analysis/backtest/robust/compare/",
-        views.RobustBacktestCompareView.as_view(),
+        strategy_views.RobustBacktestCompareView.as_view(),
         name="analysis-backtest-robust-compare",
     ),
     path(
         "analysis/backtest/robust/<str:job_id>/",
-        views.RobustBacktestStatusView.as_view(),
+        strategy_views.RobustBacktestStatusView.as_view(),
         name="analysis-backtest-robust-status",
     ),
     path("analysis/strategies/", views.AvailableStrategiesView.as_view(), name="analysis-strategies"),
@@ -141,42 +144,42 @@ urlpatterns = [
     # ── Generador genético de estrategias (Módulo 2) ────────────────
     path(
         "strategies/generate/",
-        views.StrategyGenerateLaunchView.as_view(),
+        strategy_views.StrategyGenerateLaunchView.as_view(),
         name="strategies-generate",
     ),
     path(
         "strategies/generate/<str:job_id>/",
-        views.StrategyGenerateStatusView.as_view(),
+        strategy_views.StrategyGenerateStatusView.as_view(),
         name="strategies-generate-status",
     ),
     path(
         "strategies/robustness/",
-        views.SpecRobustnessLaunchView.as_view(),
+        strategy_views.SpecRobustnessLaunchView.as_view(),
         name="strategies-robustness",
     ),
     path(
         "strategies/robustness/<str:job_id>/",
-        views.SpecRobustnessStatusView.as_view(),
+        strategy_views.SpecRobustnessStatusView.as_view(),
         name="strategies-robustness-status",
     ),
     path(
         "strategies/",
-        views.SavedStrategiesListView.as_view(),
+        strategy_views.SavedStrategiesListView.as_view(),
         name="strategies-saved-list",
     ),
     path(
         "strategies/signals/recent/",
-        views.RecentSignalEventsView.as_view(),
+        strategy_views.RecentSignalEventsView.as_view(),
         name="strategies-signals-recent",
     ),
     path(
         "strategies/compare/",
-        views.StrategyCompareView.as_view(),
+        strategy_views.StrategyCompareView.as_view(),
         name="strategies-compare",
     ),
     path(
         "strategies/<int:strategy_id>/dossier/",
-        views.StrategyDossierView.as_view(),
+        strategy_views.StrategyDossierView.as_view(),
         name="strategies-dossier",
     ),
     path(
@@ -186,42 +189,42 @@ urlpatterns = [
     ),
     path(
         "strategies/<int:strategy_id>/monitor/",
-        views.StrategyMonitorView.as_view(),
+        strategy_views.StrategyMonitorView.as_view(),
         name="strategies-monitor",
     ),
     path(
         "strategies/<int:strategy_id>/signal/",
-        views.StrategySignalView.as_view(),
+        strategy_views.StrategySignalView.as_view(),
         name="strategies-signal",
     ),
     path(
         "strategies/paper/",
-        views.PaperTradingView.as_view(),
+        strategy_views.PaperTradingView.as_view(),
         name="strategies-paper",
     ),
     path(
         "strategies/paper/<int:account_id>/",
-        views.PaperTradingDetailView.as_view(),
+        strategy_views.PaperTradingDetailView.as_view(),
         name="strategies-paper-detail",
     ),
     path(
         "strategies/paper/<int:account_id>/live/",
-        views.PaperLivePromotionView.as_view(),
+        strategy_views.PaperLivePromotionView.as_view(),
         name="strategies-paper-live",
     ),
     path(
         "strategies/paper/<int:account_id>/live/orders/",
-        views.PaperLiveOrdersView.as_view(),
+        strategy_views.PaperLiveOrdersView.as_view(),
         name="strategies-paper-live-orders",
     ),
     path(
         "strategies/best/",
-        views.BestStrategiesView.as_view(),
+        strategy_views.BestStrategiesView.as_view(),
         name="strategies-best",
     ),
     path(
         "strategies/portfolio/",
-        views.StrategyPortfolioView.as_view(),
+        strategy_views.StrategyPortfolioView.as_view(),
         name="strategies-portfolio",
     ),
 
@@ -252,12 +255,12 @@ urlpatterns = [
     path("blockchain/watchlist/", onchain_views.AddressWatchlistView.as_view(), name="blockchain-watchlist"),
     path("blockchain/watchlist/<int:watch_id>/", onchain_views.AddressWatchlistItemView.as_view(), name="blockchain-watchlist-item"),
     # ── Trading real multi-exchange (ccxt, manual, testnet por defecto) ──
-    path("trading/risk-policy/", views.LiveRiskPolicyView.as_view(), name="trading-risk-policy"),
-    path("trading/connections/", views.TradingConnectionsView.as_view(), name="trading-connections"),
-    path("trading/connections/<int:connection_id>/", views.TradingConnectionDetailView.as_view(), name="trading-connection-detail"),
-    path("trading/connections/<int:connection_id>/balance/", views.TradingBalanceView.as_view(), name="trading-balance"),
-    path("trading/connections/<int:connection_id>/orders/", views.TradingOrdersView.as_view(), name="trading-orders"),
-    path("trading/connections/<int:connection_id>/orders/cancel/", views.TradingCancelOrderView.as_view(), name="trading-cancel-order"),
+    path("trading/risk-policy/", strategy_views.LiveRiskPolicyView.as_view(), name="trading-risk-policy"),
+    path("trading/connections/", trading_views.TradingConnectionsView.as_view(), name="trading-connections"),
+    path("trading/connections/<int:connection_id>/", trading_views.TradingConnectionDetailView.as_view(), name="trading-connection-detail"),
+    path("trading/connections/<int:connection_id>/balance/", trading_views.TradingBalanceView.as_view(), name="trading-balance"),
+    path("trading/connections/<int:connection_id>/orders/", trading_views.TradingOrdersView.as_view(), name="trading-orders"),
+    path("trading/connections/<int:connection_id>/orders/cancel/", trading_views.TradingCancelOrderView.as_view(), name="trading-cancel-order"),
 
     path("notifications/", views.NotificationsView.as_view(), name="notifications"),
     path("notifications/seen/", views.NotificationsSeenView.as_view(), name="notifications-seen"),
@@ -280,7 +283,7 @@ urlpatterns = [
 
     # ── Portfolio ────────────────────────────────────────────────────
     path("portfolio/risk/", views.PortfolioRiskView.as_view(), name="portfolio-risk"),
-    path("portfolio/risk/attribution/", views.RiskAttributionView.as_view(), name="portfolio-risk-attribution"),
+    path("portfolio/risk/attribution/", execution_views.RiskAttributionView.as_view(), name="portfolio-risk-attribution"),
     path("portfolio/", views.PortfolioView.as_view(), name="portfolio-summary"),
     path("portfolio/trades/", views.TradeListView.as_view(), name="portfolio-trades"),
     path("portfolio/trades/<int:trade_id>/", views.TradeDetailView.as_view(), name="portfolio-trade-detail"),

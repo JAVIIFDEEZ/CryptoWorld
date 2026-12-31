@@ -2490,3 +2490,59 @@ arriba y está probado; cada corte siguiente es mecánico y verificable igual.
 
 Verificación: `manage.py check` limpio, 264 rutas resuelven, y la suite completa
 en verde.
+
+---
+
+## 1.353.0 · Tres cortes más: el dinero, el embudo y el coste
+
+Continuación de 1.352.0 con el mismo procedimiento, ya probado: rangos del AST,
+imports deducidos de los nombres que cada bloque usa de verdad —con sus alias—, y
+un verificador que exige que cada clase salga **byte a byte idéntica** a como
+entró.
+
+### Qué se sacó, y por qué esos tres
+
+**`trading_views.py` · 5 vistas, 173 líneas.** La superficie desde la que sale
+dinero de verdad: conectar un exchange con claves API, consultar saldo, mandar una
+orden al mercado, cancelarla. Vivía en medio de `views.py`, entre el generador de
+estrategias y la ficha de un activo, sin nada que la distinguiera de un endpoint de
+lectura. Aislarla no cambia su comportamiento; cambia quién la encuentra. El
+fichero que toca el capital no debería requerir buscar la línea 1.726 de cuatro mil.
+
+**`strategy_views.py` · 21 vistas, 782 líneas.** El bloque va junto porque es un
+**embudo, no una lista**: una estrategia se genera, se valida con walk forward y
+Monte Carlo, se guarda si pasa el gating, se incuba en papel, y solo entonces puede
+promocionarse a real. La puerta del final —el 409 que detalla qué requisito falta y
+cuánto queda— solo se entiende junto a todo lo que la precede.
+
+**`execution_views.py` · 11 vistas, 413 líneas.** Todas miden lo mismo desde
+ángulos distintos: **la diferencia entre el retorno de un backtest y el que se
+cobra de verdad**. Coste de impacto, hora a la que se cruza, régimen en el que la
+señal se calculó, correlación con lo que ya hay en cartera. `MethodologyView` entra
+aquí a propósito: publica los supuestos de esos cálculos, y una cifra de coste sin
+sus supuestos al lado no es auditable.
+
+### Resultado acumulado
+
+| módulo | líneas | vistas |
+|---|---|---|
+| `views.py` | **1.549** (era 4.042) | **46** (eran 123) |
+| `strategy_views.py` | 782 | 21 |
+| `auth_views.py` | 712 | 17 |
+| `onchain_views.py` | 586 | 23 |
+| `execution_views.py` | 413 | 11 |
+| `admin_views.py` | 225 | — |
+| `trading_views.py` | 173 | 5 |
+| `capacity_views.py` | 49 | 1 |
+
+`views.py` ha bajado un **62 %**. Las 77 clases trasladadas en total se
+verificaron idénticas una a una, y las 264 rutas con nombre siguen resolviendo.
+
+### Lo que queda, y una decisión de orden
+
+Queda un bloque contiguo (cartera, posiciones, alertas y vigilancia, 15 vistas) y
+un resto de mercado y análisis que no es contiguo. El bloque pendiente **no se
+metió en este mismo paso a propósito**: la suite completa tarda 22 minutos y estaba
+corriendo contra este árbol. Editar código mientras corre invalida el resultado, y
+un refactor sin su verificación no vale para nada. Va en el paso siguiente, con su
+propia comprobación.
