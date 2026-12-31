@@ -20,6 +20,8 @@ from core.interfaces.api import onchain_views
 from core.interfaces.api import trading_views
 from core.interfaces.api import strategy_views
 from core.interfaces.api import execution_views
+from core.interfaces.api import portfolio_views
+from core.interfaces.api import alert_views
 from core.interfaces.api import capacity_views
 
 urlpatterns = [
@@ -282,28 +284,28 @@ urlpatterns = [
     path("admin/market/sync/", admin_views.AdminMarketSyncView.as_view(), name="admin-market-sync"),
 
     # ── Portfolio ────────────────────────────────────────────────────
-    path("portfolio/risk/", views.PortfolioRiskView.as_view(), name="portfolio-risk"),
+    path("portfolio/risk/", portfolio_views.PortfolioRiskView.as_view(), name="portfolio-risk"),
     path("portfolio/risk/attribution/", execution_views.RiskAttributionView.as_view(), name="portfolio-risk-attribution"),
-    path("portfolio/", views.PortfolioView.as_view(), name="portfolio-summary"),
-    path("portfolio/trades/", views.TradeListView.as_view(), name="portfolio-trades"),
-    path("portfolio/trades/<int:trade_id>/", views.TradeDetailView.as_view(), name="portfolio-trade-detail"),
+    path("portfolio/", portfolio_views.PortfolioView.as_view(), name="portfolio-summary"),
+    path("portfolio/trades/", portfolio_views.TradeListView.as_view(), name="portfolio-trades"),
+    path("portfolio/trades/<int:trade_id>/", portfolio_views.TradeDetailView.as_view(), name="portfolio-trade-detail"),
 
     # ── Portfolio — Posiciones explícitas ────────────────────────────
     path("portfolio/export/", views.PortfolioExportView.as_view(), name="portfolio-export"),
-    path("portfolio/positions/", views.PositionListView.as_view(), name="position-list"),
-    path("portfolio/positions/<int:position_id>/", views.PositionDetailView.as_view(), name="position-detail"),
-    path("portfolio/positions/<int:position_id>/add/", views.PositionAddView.as_view(), name="position-add"),
-    path("portfolio/positions/<int:position_id>/close/", views.PositionCloseView.as_view(), name="position-close"),
+    path("portfolio/positions/", portfolio_views.PositionListView.as_view(), name="position-list"),
+    path("portfolio/positions/<int:position_id>/", portfolio_views.PositionDetailView.as_view(), name="position-detail"),
+    path("portfolio/positions/<int:position_id>/add/", portfolio_views.PositionAddView.as_view(), name="position-add"),
+    path("portfolio/positions/<int:position_id>/close/", portfolio_views.PositionCloseView.as_view(), name="position-close"),
 
     # ── Alerts ───────────────────────────────────────────────────────
-    path("alerts/", views.AlertListView.as_view(), name="alert-list"),
-    path("alerts/<int:alert_id>/", views.AlertDetailView.as_view(), name="alert-detail"),
-    path("alerts/<int:alert_id>/toggle/", views.AlertToggleView.as_view(), name="alert-toggle"),
-    path("quant-alerts/", views.QuantAlertListView.as_view(), name="quant-alert-list"),
-    path("quant-alerts/firings/", views.QuantAlertFiringsView.as_view(), name="quant-alert-firings"),
-    path("quant-alerts/<int:alert_id>/", views.QuantAlertDetailView.as_view(), name="quant-alert-detail"),
+    path("alerts/", alert_views.AlertListView.as_view(), name="alert-list"),
+    path("alerts/<int:alert_id>/", alert_views.AlertDetailView.as_view(), name="alert-detail"),
+    path("alerts/<int:alert_id>/toggle/", alert_views.AlertToggleView.as_view(), name="alert-toggle"),
+    path("quant-alerts/", alert_views.QuantAlertListView.as_view(), name="quant-alert-list"),
+    path("quant-alerts/firings/", alert_views.QuantAlertFiringsView.as_view(), name="quant-alert-firings"),
+    path("quant-alerts/<int:alert_id>/", alert_views.QuantAlertDetailView.as_view(), name="quant-alert-detail"),
 
     # ── Watchlist ────────────────────────────────────────────────────
-    path("watchlist/", views.WatchlistView.as_view(), name="watchlist-list"),
-    path("watchlist/<str:symbol>/", views.WatchlistItemView.as_view(), name="watchlist-detail"),
+    path("watchlist/", alert_views.WatchlistView.as_view(), name="watchlist-list"),
+    path("watchlist/<str:symbol>/", alert_views.WatchlistItemView.as_view(), name="watchlist-detail"),
 ]

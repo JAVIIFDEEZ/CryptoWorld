@@ -2546,3 +2546,77 @@ metió en este mismo paso a propósito**: la suite completa tarda 22 minutos y e
 corriendo contra este árbol. Editar código mientras corre invalida el resultado, y
 un refactor sin su verificación no vale para nada. Va en el paso siguiente, con su
 propia comprobación.
+
+---
+
+## 1.354.0 · Lo que se posee y lo que se vigila: el último corte contiguo
+
+### Una decisión de nombres que no es cosmética
+
+El bloque que quedaba —cartera, operaciones, posiciones, alertas, alertas
+cuantitativas y listas de vigilancia— era contiguo y cabía en un solo módulo. No
+se hizo así.
+
+En `views.py` esas vistas estaban **entrelazadas**: cartera, alertas, posiciones,
+vigilancia, alertas cuantitativas, en ese orden. Ese orden no responde a ningún
+criterio; es la secuencia en la que se fueron añadiendo a lo largo de meses. Un
+módulo que las juntara porque «están seguidas» habría convertido un accidente
+histórico en estructura.
+
+Son dos cosas, y se separan en dos:
+
+- **`portfolio_views.py`** — lo que el usuario **posee**: cartera y su riesgo,
+  histórico de operaciones, y el modelo explícito de posiciones (abrir, ampliar,
+  cerrar parcial o totalmente).
+- **`alert_views.py`** — lo que el usuario **vigila**: alertas de precio, alertas
+  cuantitativas con su historial de disparos, y la lista de activos seguidos.
+
+La diferencia no es nominal: **cerrar una posición mueve dinero; que salte una
+alerta solo manda un aviso**. Juntarlas en un módulo invita a tratarlas con el
+mismo cuidado, y una de las dos merece bastante más.
+
+### Lo que costó hacerlo bien
+
+Separarlas exigía extraer clases **no contiguas**, que el procedimiento de 1.352.0
+no cubría. La extensión extrae cada clase por su propio rango del AST, incluyendo
+sus decoradores —`ClassDef.lineno` apunta a la palabra `class`, no al decorador, y
+olvidarlo habría dejado decoradores huérfanos pegados a la clase siguiente—.
+
+Se pierden los comentarios de sección que había entre las clases. Es una pérdida
+cosmética y renacen como la estructura de los módulos nuevos; la lógica no se toca,
+y el verificador lo demuestra como siempre:
+
+```
+portfolio_views.py  8 clases comparadas · con diferencias: 0
+alert_views.py      8 clases comparadas · con diferencias: 0
+```
+
+Tras el corte quedaron cuatro comentarios de sección (`# ── Portfolio Views ──`,
+`# ── Alerts Views ──`, `# ── Positions ──`, `# ── Watchlist ──`) apuntando a
+clases que ya no estaban: cabeceras sobre el vacío. Se eliminaron tras comprobar
+por programa que no quedaba código entre ellas.
+
+### Resultado final del refactor
+
+| módulo | líneas | vistas |
+|---|---|---|
+| `views.py` | **1.025** (era 4.042) | **30** (eran 123) |
+| `strategy_views.py` | 782 | 21 |
+| `auth_views.py` | 712 | 17 |
+| `onchain_views.py` | 586 | 23 |
+| `execution_views.py` | 413 | 11 |
+| `portfolio_views.py` | 326 | 8 |
+| `alert_views.py` | 252 | 8 |
+| `admin_views.py` | 225 | — |
+| `trading_views.py` | 173 | 5 |
+| `capacity_views.py` | 49 | 1 |
+
+**`views.py` ha bajado un 75 %**, de 4.042 líneas a 1.025, y de 123 vistas a 30.
+Las **93 clases trasladadas** se verificaron idénticas byte a byte, una a una, y
+las 264 rutas con nombre siguen resolviendo en los cuatro cortes.
+
+Lo que queda en `views.py` es coherente: salud e incidentes, activos y sus velas,
+análisis técnico y predicción, inteligencia de mercado, noticias, notificaciones y
+push. Es el único bloque que no se partió más porque **no es contiguo y no lo pedía
+ningún problema medido** — y partir por partir es como se rompe un refactor que
+hasta aquí no ha cambiado ni una línea de lógica.
